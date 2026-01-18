@@ -19,7 +19,8 @@
 
 ### 1.2 データベーススキーマ適用
 1. プロジェクト作成後、左メニューの「SQL Editor」を開く
-2. `supabase-schema.sql` の内容を貼り付けて実行
+2. **`supabase-init.sql`** の内容を貼り付けて実行
+   - ⚠️ `supabase-schema.sql` ではなく `supabase-init.sql` を使ってください（警告が出ません）
 
 ### 1.3 API認証情報を取得
 1. 左メニュー「Project Settings」→「API」を開く
@@ -96,29 +97,24 @@ https://jpyc-pay-xxxxx.vercel.app
 
 ---
 
-## ⏰ Step 4: Cronジョブ設定 (オプション)
+## ⏰ Step 4: Supabase pg_cron設定 (推奨)
 
-Webhookが動作しない場合のバックアップとして、Supabase pg_cronを設定できます。
+Vercel Hobbyプランではcronが1日1回に制限されています。
+**代わりにSupabase pg_cronを使って5分毎にポーリング**します。
 
-### 4.1 VercelのURLをSupabaseに設定
-1. Supabase SQL Editorで以下を実行:
+### 4.1 `supabase-cron-setup.sql` を編集
+ファイルを開いて、以下の値を実際の値に置き換えてください:
+- `https://YOUR-APP.vercel.app` → 実際のVercel URL
+- `your-cron-secret-here` → Vercelに設定した `CRON_SECRET` の値
 
+### 4.2 SQLを実行
+Supabase SQL Editorで `supabase-cron-setup.sql` を実行
+
+### 4.3 確認
 ```sql
--- Vercel URLを登録
-SELECT vault.create_secret(
-    'https://jpyc-pay-xxxxx.vercel.app', -- 実際のVercel URLに置き換え
-    'vercel_url'
-);
-
--- Cron秘密鍵を登録 (Vercelの CRON_SECRET と同じ値)
-SELECT vault.create_secret(
-    'jpyc-cron-abc123', -- 実際の値に置き換え
-    'cron_secret'
-);
+-- スケジュールされたジョブを確認
+SELECT jobid, jobname, schedule FROM cron.job;
 ```
-
-### 4.2 Cronジョブ作成
-`supabase-cron-setup.sql` の内容を実行
 
 ---
 
