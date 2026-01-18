@@ -36,9 +36,6 @@ export function useMerchantAuth() {
         error: null,
     });
 
-    const [pendingNonce, setPendingNonce] = useState<string | null>(null);
-    const [pendingMessage, setPendingMessage] = useState<string | null>(null);
-
     // Get the first smart account
     const smartAccount = evmSmartAccounts?.[0];
 
@@ -86,9 +83,9 @@ export function useMerchantAuth() {
         checkSession();
     }, []);
 
-    // Request authentication (Step 1: Get nonce)
-    const requestAuth = useCallback(async (): Promise<boolean> => {
-        if (!evmAddress) {
+    // Full authentication flow (all steps combined)
+    const authenticate = useCallback(async (): Promise<boolean> => {
+        if (!evmAddress || !smartAccount) {
             setState(prev => ({ ...prev, error: "ウォレットが接続されていません" }));
             return false;
         }
@@ -96,113 +93,92 @@ export function useMerchantAuth() {
         setState(prev => ({ ...prev, isLoading: true, error: null }));
 
         try {
-            // Get nonce from server
-            const res = await fetch(`/api/merchant-auth?address=${evmAddress}`);
-            const data = await res.json();
+            // Step 1: Request nonce from server
+            const nonceRes = await fetch(`/api/merchant-auth?address=${evmAddress}`);
+            const nonceData = await nonceRes.json();
 
-            if (!res.ok) {
+            if (!nonceRes.ok) {
                 setState(prev => ({
                     ...prev,
                     isLoading: false,
-                    error: data.error || "認証リクエストに失敗しました"
+                    error: nonceData.error || "認証リクエストに失敗しました"
                 }));
                 return false;
             }
 
-            // Store nonce and message for signing
-            setPendingNonce(data.nonce);
-            setPendingMessage(data.message);
+            const { nonce, message } = nonceData;
 
-            setState(prev => ({ ...prev, isLoading: false }));
-            return true;
-        } catch (err) {
-            setState(prev => ({
-                ...prev,
-                isLoading: false,
-                error: "認証リクエストに失敗しました"
-            }));
-            return false;
-        }
-    }, [evmAddress]);
-
-    // Sign message (Step 2)
-    const signAuthMessage = useCallback(async (): Promise<string | null> => {
-        if (!pendingMessage || !smartAccount) {
-            setState(prev => ({ ...prev, error: "署名するメッセージがありません" }));
-            return null;
-        }
-
-        setIsSigning(true);
-        try {
-            const result = await signEvmMessage({
-                evmAccount: smartAccount.address as `0x${string}`,
-                message: pendingMessage
-            });
-
-            if (result?.signature) {
-                return result.signature;
+            if (!message) {
+                setState(prev => ({
+                    ...prev,
+                    isLoading: false,
+                    error: "署名メッセージの取得に失敗しました"
+                }));
+                return false;
             }
 
-            return null;
-        } catch (err) {
-            setState(prev => ({ ...prev, error: "署名がキャンセルされました" }));
-            return null;
-        } finally {
-            setIsSigning(false);
-        }
-    }, [pendingMessage, signEvmMessage, smartAccount]);
+            // Step 2: Sign the message
+            setIsSigning(true);
+            let signature: string;
 
-    // Verify signature and create session (Step 3)
-    const verifySignature = useCallback(async (signature: string): Promise<boolean> => {
-        if (!evmAddress || !pendingNonce) {
-            setState(prev => ({ ...prev, error: "認証情報が不足しています" }));
-            return false;
-        }
+            try {
+                const result = await signEvmMessage({
+                    evmAccount: smartAccount.address as `0x${string}`,
+                    message,
+                });
 
-        setState(prev => ({ ...prev, isLoading: true, error: null }));
+                if (!result?.signature) {
+                    setState(prev => ({ ...prev, isLoading: false, error: "署名がキャンセルされました" }));
+                    return false;
+                }
+                signature = result.signature;
+            } catch (err) {
+                console.error("Sign error:", err);
+                setState(prev => ({ ...prev, isLoading: false, error: "署名がキャンセルされました" }));
+                return false;
+            } finally {
+                setIsSigning(false);
+            }
 
-        try {
-            const res = await fetch("/api/merchant-auth", {
+            // Step 3: Verify signature and create session
+            const verifyRes = await fetch("/api/merchant-auth", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     address: evmAddress,
-                    nonce: pendingNonce,
+                    nonce,
                     signature,
                 }),
             });
 
-            const data = await res.json();
+            const verifyData = await verifyRes.json();
 
-            if (!res.ok) {
+            if (!verifyRes.ok) {
                 setState(prev => ({
                     ...prev,
                     isLoading: false,
-                    error: data.error || "認証に失敗しました"
+                    error: verifyData.error || "認証に失敗しました"
                 }));
                 return false;
             }
 
             // Store session token in cookie
-            Cookies.set(MERCHANT_SESSION_COOKIE, data.sessionToken, {
+            Cookies.set(MERCHANT_SESSION_COOKIE, verifyData.sessionToken, {
                 expires: SESSION_EXPIRY_DAYS,
                 secure: process.env.NODE_ENV === "production",
                 sameSite: "strict",
             });
 
-            // Clear pending state
-            setPendingNonce(null);
-            setPendingMessage(null);
-
             setState({
                 isAuthenticated: true,
                 isLoading: false,
-                merchant: data.merchant,
+                merchant: verifyData.merchant,
                 error: null,
             });
 
             return true;
         } catch (err) {
+            console.error("Authentication error:", err);
             setState(prev => ({
                 ...prev,
                 isLoading: false,
@@ -210,21 +186,7 @@ export function useMerchantAuth() {
             }));
             return false;
         }
-    }, [evmAddress, pendingNonce]);
-
-    // Full authentication flow (combines all steps)
-    const authenticate = useCallback(async (): Promise<boolean> => {
-        // Step 1: Request nonce
-        const nonceRequested = await requestAuth();
-        if (!nonceRequested) return false;
-
-        // Step 2: Sign message
-        const signature = await signAuthMessage();
-        if (!signature) return false;
-
-        // Step 3: Verify and create session
-        return verifySignature(signature);
-    }, [requestAuth, signAuthMessage, verifySignature]);
+    }, [evmAddress, smartAccount, signEvmMessage]);
 
     // Logout
     const logout = useCallback(async () => {
@@ -258,10 +220,6 @@ export function useMerchantAuth() {
     return {
         ...state,
         isSigning,
-        pendingMessage,
-        requestAuth,
-        signAuthMessage,
-        verifySignature,
         authenticate,
         logout,
         getSessionToken,
