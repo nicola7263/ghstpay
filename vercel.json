@@ -5,13 +5,7 @@
     "installCommand": "npm install",
     "framework": "nextjs",
     "regions": [
-        "iad1"
-    ],
-    "crons": [
-        {
-            "path": "/api/cron/verify-payments",
-            "schedule": "*/5 * * * *"
-        }
+        "hnd1"
     ],
     "headers": [
         {
