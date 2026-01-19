@@ -36,20 +36,20 @@ function getChainConfig(chainId: number): { chain: Chain; rpcUrl: string; router
             return {
                 chain: mainnet,
                 rpcUrl: RPC_URLS[CHAIN_IDS.ETHEREUM] || mainnet.rpcUrls.default.http[0],
-                routerAddress: (ROUTER_ADDRESSES.ETHEREUM || ROUTER_ADDRESSES.SEPOLIA) as `0x${string}`,
+                routerAddress: (ROUTER_ADDRESSES[CHAIN_IDS.ETHEREUM] || ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA]) as `0x${string}`,
             };
         case CHAIN_IDS.POLYGON:
             return {
                 chain: polygon,
                 rpcUrl: RPC_URLS[CHAIN_IDS.POLYGON] || polygon.rpcUrls.default.http[0],
-                routerAddress: (ROUTER_ADDRESSES.POLYGON || ROUTER_ADDRESSES.SEPOLIA) as `0x${string}`,
+                routerAddress: (ROUTER_ADDRESSES[CHAIN_IDS.POLYGON] || ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA]) as `0x${string}`,
             };
         case CHAIN_IDS.SEPOLIA:
         default:
             return {
                 chain: sepolia,
                 rpcUrl: RPC_URLS[CHAIN_IDS.SEPOLIA],
-                routerAddress: ROUTER_ADDRESSES.SEPOLIA as `0x${string}`,
+                routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA] as `0x${string}`,
             };
     }
 }

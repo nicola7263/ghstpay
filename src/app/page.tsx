@@ -1,31 +1,46 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useIsSignedIn, useEvmAddress, useIsInitialized } from "@coinbase/cdp-hooks";
-import Cookies from "js-cookie";
-
-const SESSION_COOKIE_NAME = "jpyc_pay_session";
+import { useEvmAddress, useIsInitialized } from "@coinbase/cdp-hooks";
+import { getAllJPYCBalances, formatJPYC, TotalBalance } from "@/lib/onchain";
+import { CHAIN_SHORT_NAMES } from "@/lib/constants";
 
 export default function HomePage() {
-  const router = useRouter();
   const { isInitialized } = useIsInitialized();
-  const { isSignedIn } = useIsSignedIn();
   const { evmAddress } = useEvmAddress();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [balance, setBalance] = useState("12,500"); // Mock balance
+  const [isLoadingBalance, setIsLoadingBalance] = useState(true);
+  const [balanceData, setBalanceData] = useState<TotalBalance | null>(null);
+  const [showChainBreakdown, setShowChainBreakdown] = useState(false);
 
-  // Check auth on mount
-  useEffect(() => {
-    if (isInitialized) {
-      const session = Cookies.get(SESSION_COOKIE_NAME);
-      if (!isSignedIn && !session) {
-        router.push("/onboarding");
-      }
+  // Fetch real balances
+  const fetchBalances = useCallback(async () => {
+    if (!evmAddress) return;
+
+    setIsLoadingBalance(true);
+    try {
+      const data = await getAllJPYCBalances(evmAddress);
+      setBalanceData(data);
+    } catch (error) {
+      console.error("Error fetching balances:", error);
+    } finally {
+      setIsLoadingBalance(false);
     }
-  }, [isSignedIn, isInitialized, router]);
+  }, [evmAddress]);
 
+  useEffect(() => {
+    if (isInitialized && evmAddress) {
+      fetchBalances();
+    }
+  }, [isInitialized, evmAddress, fetchBalances]);
+
+  // Format total balance for display
+  const totalBalanceDisplay = balanceData
+    ? formatJPYC(balanceData.total)
+    : "0";
+
+  // Mock transactions (will be replaced with real data later)
   const transactions = [
     { id: 1, name: "カフェABC", amount: -500, date: "今日" },
     { id: 2, name: "田中さん", amount: 2000, date: "昨日" },
@@ -54,15 +69,58 @@ export default function HomePage() {
           </svg>
         </button>
         <h1 className="text-lg font-bold text-[#0033FF]">JPYC PAY</h1>
-        <div className="w-10" />
+        <button onClick={fetchBalances} className="p-2 -mr-2" title="残高を更新">
+          <svg className={`w-5 h-5 text-[#6B7280] ${isLoadingBalance ? "animate-spin" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+        </button>
       </header>
 
       {/* Balance */}
       <div className="px-6 py-8 text-center">
         <p className="text-sm text-[#6B7280] mb-1">残高</p>
-        <p className="text-4xl font-bold text-[#1A1A2E]">
-          ¥{balance} <span className="text-lg font-normal ml-1">JPYC</span>
-        </p>
+        {isLoadingBalance ? (
+          <div className="h-12 flex items-center justify-center">
+            <div className="animate-pulse bg-[#F5F7FA] rounded-lg h-10 w-40" />
+          </div>
+        ) : (
+          <>
+            <button
+              onClick={() => setShowChainBreakdown(!showChainBreakdown)}
+              className="text-4xl font-bold text-[#1A1A2E] hover:opacity-80 transition-opacity"
+            >
+              ¥{totalBalanceDisplay} <span className="text-lg font-normal ml-1">JPYC</span>
+            </button>
+
+            {/* Chain Breakdown */}
+            {showChainBreakdown && balanceData && (
+              <div className="mt-4 space-y-2 animate-fade-in">
+                {balanceData.perChain.map((chain) => (
+                  <div
+                    key={chain.chainId}
+                    className="flex items-center justify-between px-4 py-2 bg-[#F5F7FA] rounded-lg mx-auto max-w-xs"
+                  >
+                    <span className="text-sm text-[#6B7280]">
+                      {chain.chainName}
+                    </span>
+                    <span className="text-sm font-medium text-[#1A1A2E]">
+                      ¥{formatJPYC(chain.balance)} JPYC
+                    </span>
+                  </div>
+                ))}
+                <p className="text-xs text-[#9CA3AF] mt-2">
+                  タップで内訳を閉じる
+                </p>
+              </div>
+            )}
+
+            {!showChainBreakdown && (
+              <p className="text-xs text-[#9CA3AF] mt-2">
+                タップでチェーン別内訳を表示
+              </p>
+            )}
+          </>
+        )}
       </div>
 
       {/* Action Buttons */}

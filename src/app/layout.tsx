@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CDPProvider } from "@/components/CDPProvider";
+import { AuthGuard } from "@/components/AuthGuard";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -41,13 +42,16 @@ export default function RootLayout({
   return (
     <html lang="ja">
       <head>
-        <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+        <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        <CDPProvider>{children}</CDPProvider>
+        <CDPProvider>
+          <AuthGuard>{children}</AuthGuard>
+        </CDPProvider>
       </body>
     </html>
   );
 }
+

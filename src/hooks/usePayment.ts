@@ -3,7 +3,7 @@
 import { useState, useCallback } from "react";
 import { useSendUserOperation, useEvmAddress, useEvmSmartAccounts, useWaitForUserOperation } from "@coinbase/cdp-hooks";
 import { encodeFunctionData, parseUnits } from "viem";
-import { JPYC_ADDRESS, ROUTER_ADDRESSES, CHAIN_IDS } from "@/lib/constants";
+import { JPYC_ADDRESSES, ROUTER_ADDRESSES, CHAIN_IDS } from "@/lib/constants";
 import { ROUTER_ABI, ERC20_ABI } from "@/lib/abi";
 import { getJPYCAllowance, getChainsWithSufficientBalance, getAllJPYCBalances } from "@/lib/onchain";
 
@@ -24,12 +24,15 @@ export interface ChainOption {
 }
 
 // Map chainId to network name for CDP
-function getNetworkName(chainId: number): "ethereum" | "polygon" | "ethereum-sepolia" {
+// CDP supports: ethereum, polygon, base, base-sepolia, ethereum-sepolia, polygon-amoy
+function getNetworkName(chainId: number): string {
     switch (chainId) {
         case CHAIN_IDS.ETHEREUM:
             return "ethereum";
         case CHAIN_IDS.POLYGON:
             return "polygon";
+        case CHAIN_IDS.AMOY:
+            return "polygon-amoy";
         case CHAIN_IDS.SEPOLIA:
         default:
             return "ethereum-sepolia";
@@ -38,16 +41,14 @@ function getNetworkName(chainId: number): "ethereum" | "polygon" | "ethereum-sep
 
 // Get router address for chain
 function getRouterAddress(chainId: number): string | null {
-    switch (chainId) {
-        case CHAIN_IDS.ETHEREUM:
-            return ROUTER_ADDRESSES.ETHEREUM || null;
-        case CHAIN_IDS.POLYGON:
-            return ROUTER_ADDRESSES.POLYGON || null;
-        case CHAIN_IDS.SEPOLIA:
-            return ROUTER_ADDRESSES.SEPOLIA;
-        default:
-            return null;
-    }
+    const address = ROUTER_ADDRESSES[chainId];
+    return address || null;
+}
+
+// Get JPYC address for chain
+function getJPYCAddress(chainId: number): string | null {
+    const address = JPYC_ADDRESSES[chainId];
+    return address || null;
 }
 
 export function usePayment() {
@@ -157,7 +158,8 @@ export function usePayment() {
         }
 
         const routerAddress = getRouterAddress(selectedChainId);
-        if (!routerAddress) {
+        const jpycAddress = getJPYCAddress(selectedChainId);
+        if (!routerAddress || !jpycAddress) {
             return { success: false, error: "このチェーンではまだサポートされていません" };
         }
 
@@ -181,7 +183,7 @@ export function usePayment() {
                     args: [routerAddress as `0x${string}`, INITIAL_APPROVE_AMOUNT],
                 });
                 calls.push({
-                    to: JPYC_ADDRESS as `0x${string}`,
+                    to: jpycAddress as `0x${string}`,
                     data: approveData,
                     value: BigInt(0),
                 });
@@ -193,7 +195,7 @@ export function usePayment() {
                     args: [routerAddress as `0x${string}`, amount],
                 });
                 calls.push({
-                    to: JPYC_ADDRESS as `0x${string}`,
+                    to: jpycAddress as `0x${string}`,
                     data: approveData,
                     value: BigInt(0),
                 });
@@ -205,7 +207,7 @@ export function usePayment() {
                 functionName: "pay",
                 args: [
                     params.paymentId as `0x${string}`,
-                    JPYC_ADDRESS as `0x${string}`,
+                    jpycAddress as `0x${string}`,
                     params.merchant as `0x${string}`,
                     amount,
                 ],
@@ -217,9 +219,10 @@ export function usePayment() {
             });
 
             // Send batched user operation (approve + pay in single UserOp!)
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const result = await sendUserOperation({
                 evmSmartAccount: smartAccount.address as `0x${string}`,
-                network,
+                network: network as any,
                 calls, // Batched calls!
             });
 
@@ -236,7 +239,18 @@ export function usePayment() {
 
             return { success: false, error: "トランザクションの送信に失敗しました" };
         } catch (err: unknown) {
-            const errorMessage = err instanceof Error ? err.message : "支払いに失敗しました";
+            let errorMessage = "支払いに失敗しました";
+
+            if (err instanceof Error) {
+                if (err.message.includes("insufficient balance")) {
+                    errorMessage = "ガス代が不足しています。ウォレットにSepolia ETHを入金してください。";
+                } else if (err.message.includes("user rejected")) {
+                    errorMessage = "トランザクションがキャンセルされました";
+                } else {
+                    errorMessage = err.message;
+                }
+            }
+
             setError(errorMessage);
             return { success: false, error: errorMessage };
         }
@@ -298,9 +312,10 @@ export function useRefund() {
             });
 
             // Send refund transaction
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const result = await sendUserOperation({
                 evmSmartAccount: smartAccount.address as `0x${string}`,
-                network,
+                network: network as any,
                 calls: [{
                     to: routerAddress as `0x${string}`,
                     data: refundData,
@@ -366,9 +381,10 @@ export function useMerchantRegistration() {
             });
 
             // Send registration transaction
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const result = await sendUserOperation({
                 evmSmartAccount: smartAccount.address as `0x${string}`,
-                network,
+                network: network as any,
                 calls: [{
                     to: routerAddress as `0x${string}`,
                     data: registerData,
@@ -383,7 +399,19 @@ export function useMerchantRegistration() {
 
             return { success: false, error: "登録トランザクションの送信に失敗しました" };
         } catch (err: unknown) {
-            const errorMessage = err instanceof Error ? err.message : "店舗登録に失敗しました";
+            let errorMessage = "店舗登録に失敗しました";
+
+            if (err instanceof Error) {
+                // Check for common errors and provide user-friendly messages
+                if (err.message.includes("insufficient balance")) {
+                    errorMessage = "ガス代が不足しています。ウォレットにSepolia ETHを入金してください。";
+                } else if (err.message.includes("user rejected")) {
+                    errorMessage = "トランザクションがキャンセルされました";
+                } else {
+                    errorMessage = err.message;
+                }
+            }
+
             setError(errorMessage);
             return { success: false, error: errorMessage };
         }

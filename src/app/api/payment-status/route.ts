@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 
         // Query on-chain payment
         const payment = await client.readContract({
-            address: ROUTER_ADDRESSES.SEPOLIA as `0x${string}`,
+            address: ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA] as `0x${string}`,
             abi: ROUTER_ABI,
             functionName: "getPayment",
             args: [paymentId as `0x${string}`],
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
 
         // Check refund status
         const canRefund = await client.readContract({
-            address: ROUTER_ADDRESSES.SEPOLIA as `0x${string}`,
+            address: ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA] as `0x${string}`,
             abi: ROUTER_ABI,
             functionName: "canRefund",
             args: [paymentId as `0x${string}`],

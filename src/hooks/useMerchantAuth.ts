@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { useEvmAddress, useSignEvmMessage, useEvmSmartAccounts } from "@coinbase/cdp-hooks";
+import { useEvmAddress, useSignEvmMessage, useEvmAccounts, useIsSignedIn } from "@coinbase/cdp-hooks";
 import Cookies from "js-cookie";
 
 const MERCHANT_SESSION_COOKIE = "jpyc_merchant_session";
@@ -23,9 +23,10 @@ export interface MerchantAuthState {
 }
 
 export function useMerchantAuth() {
-    const { evmAddress } = useEvmAddress();
-    const { evmSmartAccounts } = useEvmSmartAccounts();
+    const { evmAddress } = useEvmAddress(); // Primary address (Smart Account or EOA)
+    const { evmAccounts } = useEvmAccounts(); // EOA accounts (needed for signing)
     const { signEvmMessage } = useSignEvmMessage();
+    const { isSignedIn } = useIsSignedIn();
 
     const [isSigning, setIsSigning] = useState(false);
 
@@ -36,12 +37,22 @@ export function useMerchantAuth() {
         error: null,
     });
 
-    // Get the first smart account
-    const smartAccount = evmSmartAccounts?.[0];
+    // Get the first EOA (required for signEvmMessage)
+    const eoaAccount = evmAccounts?.[0];
+    const eoaAddress = eoaAccount?.address;
+
+    // Is accounts still loading? (null = loading, array = loaded)
+    const isAccountsLoading = evmAccounts === null;
+
+    // Is the wallet ready? (need EOA for signing)
+    const isWalletReady = isSignedIn && !!eoaAddress;
 
     // Check existing session on mount
     useEffect(() => {
         const checkSession = async () => {
+            // Wait for accounts to finish loading
+            if (isAccountsLoading) return;
+
             const sessionToken = Cookies.get(MERCHANT_SESSION_COOKIE);
 
             if (!sessionToken) {
@@ -81,20 +92,26 @@ export function useMerchantAuth() {
         };
 
         checkSession();
-    }, []);
+    }, [isAccountsLoading]);
 
     // Full authentication flow (all steps combined)
     const authenticate = useCallback(async (): Promise<boolean> => {
-        if (!evmAddress || !smartAccount) {
-            setState(prev => ({ ...prev, error: "ウォレットが接続されていません" }));
+        // Check if wallet is ready
+        if (!isSignedIn) {
+            setState(prev => ({ ...prev, error: "ログインしてください" }));
+            return false;
+        }
+
+        if (!eoaAddress) {
+            setState(prev => ({ ...prev, error: "ウォレットの準備中です。しばらくお待ちください。" }));
             return false;
         }
 
         setState(prev => ({ ...prev, isLoading: true, error: null }));
 
         try {
-            // Step 1: Request nonce from server
-            const nonceRes = await fetch(`/api/merchant-auth?address=${evmAddress}`);
+            // Step 1: Request nonce from server (use EOA address for signing)
+            const nonceRes = await fetch(`/api/merchant-auth?address=${eoaAddress}`);
             const nonceData = await nonceRes.json();
 
             if (!nonceRes.ok) {
@@ -123,7 +140,7 @@ export function useMerchantAuth() {
 
             try {
                 const result = await signEvmMessage({
-                    evmAccount: smartAccount.address as `0x${string}`,
+                    evmAccount: eoaAddress as `0x${string}`,
                     message,
                 });
 
@@ -134,7 +151,7 @@ export function useMerchantAuth() {
                 signature = result.signature;
             } catch (err) {
                 console.error("Sign error:", err);
-                setState(prev => ({ ...prev, isLoading: false, error: "署名がキャンセルされました" }));
+                setState(prev => ({ ...prev, isLoading: false, error: "署名に失敗しました。もう一度お試しください。" }));
                 return false;
             } finally {
                 setIsSigning(false);
@@ -145,7 +162,7 @@ export function useMerchantAuth() {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    address: evmAddress,
+                    address: eoaAddress,  // Use EOA address (same as signing)
                     nonce,
                     signature,
                 }),
@@ -186,7 +203,7 @@ export function useMerchantAuth() {
             }));
             return false;
         }
-    }, [evmAddress, smartAccount, signEvmMessage]);
+    }, [evmAddress, eoaAddress, signEvmMessage, isSignedIn]);
 
     // Logout
     const logout = useCallback(async () => {
@@ -220,6 +237,7 @@ export function useMerchantAuth() {
     return {
         ...state,
         isSigning,
+        isWalletReady,
         authenticate,
         logout,
         getSessionToken,

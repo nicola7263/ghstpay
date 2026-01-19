@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getMerchant, createMerchant, updateMerchant } from "@/lib/supabase";
-import { isMerchantRegistered } from "@/lib/onchain";
+import { isMerchantRegisteredOnChain } from "@/lib/onchain";
 
 // POST: Register new merchant
 export async function POST(request: NextRequest) {
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Check on-chain registration status
-        const isRegisteredOnChain = await isMerchantRegistered(address, chainId);
+        const isRegisteredOnChain = await isMerchantRegisteredOnChain(address, chainId);
 
         // Create merchant in DB
         const merchant = await createMerchant({
@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
         if (!merchant) {
             // Check if registered on-chain even if not in DB
             if (checkOnChain && chainId) {
-                const isRegisteredOnChain = await isMerchantRegistered(address, parseInt(chainId));
+                const isRegisteredOnChain = await isMerchantRegisteredOnChain(address, parseInt(chainId));
                 return NextResponse.json({
                     exists: false,
                     isRegisteredOnChain,
@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
         // Optionally verify on-chain status
         let isRegisteredOnChain = merchant.is_registered_onchain;
         if (checkOnChain) {
-            isRegisteredOnChain = await isMerchantRegistered(address, merchant.chain_id);
+            isRegisteredOnChain = await isMerchantRegisteredOnChain(address, merchant.chain_id);
 
             // Update DB if status changed
             if (isRegisteredOnChain !== merchant.is_registered_onchain) {

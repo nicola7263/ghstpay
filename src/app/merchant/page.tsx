@@ -1,21 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useMerchantAuth } from "@/hooks/useMerchantAuth";
-import { useEvmAddress, useIsInitialized } from "@coinbase/cdp-hooks";
+import { useEvmAddress, useIsInitialized, useIsSignedIn } from "@coinbase/cdp-hooks";
 import { subscribeToPaymentUpdates, unsubscribe, PaymentRequestRow } from "@/lib/supabase";
 import { RealtimeChannel } from "@supabase/supabase-js";
-import { formatJPYC } from "@/lib/onchain";
+import { formatJPYC, getMerchantRegistrationStatus, MerchantRegistrationStatus } from "@/lib/onchain";
+import { CHAIN_IDS } from "@/lib/constants";
 
 export default function MerchantDashboard() {
     const { isInitialized } = useIsInitialized();
+    const { isSignedIn } = useIsSignedIn();
     const { evmAddress } = useEvmAddress();
     const {
         isAuthenticated,
         isLoading: authLoading,
         merchant,
         isSigning,
+        isWalletReady,
         authenticate,
         logout,
         error: authError,
@@ -31,9 +34,34 @@ export default function MerchantDashboard() {
     const [realtimeChannel, setRealtimeChannel] = useState<RealtimeChannel | null>(null);
     const [notification, setNotification] = useState<string | null>(null);
 
-    // Setup realtime subscription for payment updates
+    // Registration status
+    const [registrationStatus, setRegistrationStatus] = useState<MerchantRegistrationStatus | null>(null);
+    const [isCheckingRegistration, setIsCheckingRegistration] = useState(true);
+
+    // Check merchant registration status
+    const checkRegistrationStatus = useCallback(async () => {
+        if (!evmAddress) return;
+
+        setIsCheckingRegistration(true);
+        try {
+            const status = await getMerchantRegistrationStatus(evmAddress);
+            setRegistrationStatus(status);
+        } catch (err) {
+            console.error("Error checking registration:", err);
+        } finally {
+            setIsCheckingRegistration(false);
+        }
+    }, [evmAddress]);
+
     useEffect(() => {
         if (isAuthenticated && evmAddress) {
+            checkRegistrationStatus();
+        }
+    }, [isAuthenticated, evmAddress, checkRegistrationStatus]);
+
+    // Setup realtime subscription for payment updates
+    useEffect(() => {
+        if (isAuthenticated && evmAddress && registrationStatus?.isFullyRegistered) {
             const channel = subscribeToPaymentUpdates(evmAddress, (payload: PaymentRequestRow) => {
                 console.log("New payment update:", payload);
 
@@ -63,15 +91,18 @@ export default function MerchantDashboard() {
                 unsubscribe(realtimeChannel);
             }
         };
-    }, [isAuthenticated, evmAddress]);
+    }, [isAuthenticated, evmAddress, registrationStatus?.isFullyRegistered]);
 
     // Handle authentication
     const handleAuth = async () => {
+        if (!isWalletReady) {
+            return; // Button should be disabled anyway
+        }
         await authenticate();
     };
 
-    // Loading state
-    if (!isInitialized || authLoading) {
+    // Loading state (initial load)
+    if (!isInitialized) {
         return (
             <div className="min-h-screen bg-white flex items-center justify-center">
                 <div className="animate-spin w-8 h-8 border-4 border-[#0033FF] border-t-transparent rounded-full" />
@@ -79,8 +110,25 @@ export default function MerchantDashboard() {
         );
     }
 
-    // Not authenticated - show auth prompt
+    // If not signed in, return null - AuthGuard will show login popup
+    if (!isSignedIn) {
+        return null;
+    }
+
+    // Not merchant-authenticated view - show auth prompt
     if (!isAuthenticated) {
+        // Determine button state and text
+        const isButtonDisabled = authLoading || isSigning || !isWalletReady;
+        let buttonText = "ウォレットで認証";
+
+        if (!isWalletReady) {
+            buttonText = "ウォレット準備中...";
+        } else if (isSigning) {
+            buttonText = "署名中...";
+        } else if (authLoading) {
+            buttonText = "認証中...";
+        }
+
         return (
             <div className="min-h-screen bg-white flex flex-col">
                 <header className="flex items-center justify-between px-4 py-4 border-b border-[#F5F7FA]">
@@ -113,24 +161,36 @@ export default function MerchantDashboard() {
 
                     <button
                         onClick={handleAuth}
-                        disabled={isSigning}
+                        disabled={isButtonDisabled}
                         className="w-full max-w-xs py-4 bg-[#0033FF] text-white rounded-xl font-semibold
                          disabled:opacity-50 disabled:cursor-not-allowed
                          active:scale-[0.98] transition-all"
                     >
-                        {isSigning ? (
+                        {(isSigning || authLoading) ? (
                             <span className="flex items-center justify-center gap-2">
                                 <div className="animate-spin w-5 h-5 border-2 border-white border-t-transparent rounded-full" />
-                                署名中...
+                                {buttonText}
                             </span>
                         ) : (
-                            "ウォレットで認証"
+                            buttonText
                         )}
                     </button>
 
                     <p className="text-xs text-[#6B7280] mt-4 text-center max-w-xs">
                         認証は24時間有効です。メールアドレスの登録は必要ありません。
                     </p>
+                </div>
+            </div>
+        );
+    }
+
+    // Checking registration status
+    if (isCheckingRegistration) {
+        return (
+            <div className="min-h-screen bg-white flex items-center justify-center">
+                <div className="text-center">
+                    <div className="animate-spin w-8 h-8 border-4 border-[#0033FF] border-t-transparent rounded-full mx-auto mb-4" />
+                    <p className="text-[#6B7280]">店舗情報を確認中...</p>
                 </div>
             </div>
         );
@@ -185,16 +245,40 @@ export default function MerchantDashboard() {
                 <div className="px-6 py-3 bg-[#F5F7FA] flex items-center gap-2">
                     <span className="text-lg">{merchant.icon || "🏪"}</span>
                     <span className="text-sm font-medium text-[#1A1A2E]">{merchant.name}</span>
-                    {!merchant.isRegisteredOnChain && (
-                        <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded-full">
-                            未登録
-                        </span>
-                    )}
+                </div>
+            )}
+
+            {/* Registration Status Warning */}
+            {registrationStatus && !registrationStatus.isFullyRegistered && (
+                <div className="mx-6 mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-xl">
+                    <div className="flex items-start gap-3">
+                        <svg className="w-5 h-5 text-yellow-600 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <div>
+                            <p className="font-medium text-yellow-800">店舗登録が未完了です</p>
+                            <p className="text-sm text-yellow-700 mt-1">
+                                決済を受け付けるには、すべてのチェーンで登録を完了してください。
+                            </p>
+                            <div className="mt-2 flex gap-2 flex-wrap">
+                                {!registrationStatus[CHAIN_IDS.SEPOLIA] && (
+                                    <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded">
+                                        Sepolia: 未登録
+                                    </span>
+                                )}
+                                {!registrationStatus[CHAIN_IDS.AMOY] && (
+                                    <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded">
+                                        Amoy: 未登録
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
                 </div>
             )}
 
             {/* Today's Sales */}
-            <div className="px-6 py-6 bg-[#0033FF] text-white">
+            <div className="px-6 py-6 bg-[#0033FF] text-white mt-4 mx-6 rounded-xl">
                 <p className="text-sm opacity-80">本日の売上</p>
                 <p className="text-3xl font-bold mt-1">
                     ¥{todaySales.toLocaleString()}
@@ -204,12 +288,21 @@ export default function MerchantDashboard() {
 
             {/* Operation Mode Button */}
             <div className="px-6 py-6">
-                <Link
-                    href="/merchant/register"
-                    className="block w-full py-4 bg-[#1A1A2E] text-white text-center rounded-xl font-semibold text-lg"
-                >
-                    運転モードを開始
-                </Link>
+                {registrationStatus?.isFullyRegistered ? (
+                    <Link
+                        href="/merchant/register"
+                        className="block w-full py-4 bg-[#1A1A2E] text-white text-center rounded-xl font-semibold text-lg"
+                    >
+                        運転モードを開始
+                    </Link>
+                ) : (
+                    <Link
+                        href="/merchant/register"
+                        className="block w-full py-4 bg-[#0033FF] text-white text-center rounded-xl font-semibold text-lg"
+                    >
+                        店舗登録を完了する
+                    </Link>
+                )}
             </div>
 
             {/* Transactions */}

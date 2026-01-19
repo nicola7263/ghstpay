@@ -1,24 +1,46 @@
-import { createPublicClient, http, formatUnits, parseUnits, Chain } from "viem";
+import { createPublicClient, http, formatUnits, parseUnits, Chain, defineChain } from "viem";
 import { mainnet, polygon, sepolia } from "viem/chains";
-import { JPYC_ADDRESS, CHAIN_IDS, RPC_URLS, ROUTER_ADDRESSES } from "./constants";
+import {
+    JPYC_ADDRESSES,
+    CHAIN_IDS,
+    RPC_URLS,
+    ROUTER_ADDRESSES,
+    ACTIVE_CHAINS,
+    CHAIN_NAMES,
+} from "./constants";
 import { ERC20_ABI, ROUTER_ABI } from "./abi";
 
+// Define Polygon Amoy chain (not in viem by default)
+const polygonAmoy = defineChain({
+    id: 80002,
+    name: "Polygon Amoy",
+    nativeCurrency: { name: "MATIC", symbol: "MATIC", decimals: 18 },
+    rpcUrls: {
+        default: { http: ["https://rpc-amoy.polygon.technology"] },
+    },
+    blockExplorers: {
+        default: { name: "OKLink", url: "https://www.oklink.com/amoy" },
+    },
+    testnet: true,
+});
+
 // Chain configurations
-const CHAIN_CONFIGS: Record<number, { chain: Chain; rpcUrl: string; routerAddress: string }> = {
+const CHAIN_CONFIGS: Record<number, { chain: Chain; rpcUrl: string }> = {
     [CHAIN_IDS.ETHEREUM]: {
         chain: mainnet,
-        rpcUrl: RPC_URLS[CHAIN_IDS.ETHEREUM] || "https://eth.llamarpc.com",
-        routerAddress: ROUTER_ADDRESSES.ETHEREUM,
+        rpcUrl: RPC_URLS[CHAIN_IDS.ETHEREUM],
     },
     [CHAIN_IDS.POLYGON]: {
         chain: polygon,
-        rpcUrl: RPC_URLS[CHAIN_IDS.POLYGON] || "https://polygon.llamarpc.com",
-        routerAddress: ROUTER_ADDRESSES.POLYGON,
+        rpcUrl: RPC_URLS[CHAIN_IDS.POLYGON],
     },
     [CHAIN_IDS.SEPOLIA]: {
         chain: sepolia,
         rpcUrl: RPC_URLS[CHAIN_IDS.SEPOLIA],
-        routerAddress: ROUTER_ADDRESSES.SEPOLIA,
+    },
+    [CHAIN_IDS.AMOY]: {
+        chain: polygonAmoy,
+        rpcUrl: RPC_URLS[CHAIN_IDS.AMOY],
     },
 };
 
@@ -33,13 +55,46 @@ function getClient(chainId: number) {
     });
 }
 
+// Get JPYC address for a specific chain
+function getJPYCAddress(chainId: number): `0x${string}` | null {
+    const address = JPYC_ADDRESSES[chainId];
+    return address ? (address as `0x${string}`) : null;
+}
+
+// Get router address for a specific chain
+function getRouterAddress(chainId: number): `0x${string}` | null {
+    const address = ROUTER_ADDRESSES[chainId];
+    return address ? (address as `0x${string}`) : null;
+}
+
+// Balance info per chain
+export interface ChainBalance {
+    chainId: number;
+    chainName: string;
+    balance: bigint;
+    formatted: string;
+}
+
+// Total balance across all chains
+export interface TotalBalance {
+    total: bigint;
+    formatted: string;
+    perChain: ChainBalance[];
+}
+
 // Get JPYC balance for an address on a specific chain
 export async function getJPYCBalance(address: string, chainId: number): Promise<bigint> {
     const client = getClient(chainId);
+    const jpycAddress = getJPYCAddress(chainId);
+
+    if (!jpycAddress) {
+        console.warn(`JPYC not deployed on chain ${chainId}`);
+        return BigInt(0);
+    }
 
     try {
         const balance = await client.readContract({
-            address: JPYC_ADDRESS as `0x${string}`,
+            address: jpycAddress,
             abi: ERC20_ABI,
             functionName: "balanceOf",
             args: [address as `0x${string}`],
@@ -52,48 +107,37 @@ export async function getJPYCBalance(address: string, chainId: number): Promise<
     }
 }
 
-// Get JPYC balances on all supported chains
-export async function getAllJPYCBalances(address: string): Promise<{
-    chainId: number;
-    balance: bigint;
-    formatted: string;
-}[]> {
-    const chainIds = [CHAIN_IDS.ETHEREUM, CHAIN_IDS.POLYGON];
-
+// Get JPYC balances on all ACTIVE chains with total
+export async function getAllJPYCBalances(address: string): Promise<TotalBalance> {
     const results = await Promise.all(
-        chainIds.map(async (chainId) => {
+        ACTIVE_CHAINS.map(async (chainId) => {
             const balance = await getJPYCBalance(address, chainId);
             return {
                 chainId,
+                chainName: CHAIN_NAMES[chainId] || "Unknown",
                 balance,
                 formatted: formatUnits(balance, 18),
             };
         })
     );
 
-    return results;
+    const total = results.reduce((sum, r) => sum + r.balance, BigInt(0));
+
+    return {
+        total,
+        formatted: formatUnits(total, 18),
+        perChain: results,
+    };
 }
 
 // Check which chains have sufficient balance for a payment
 export async function getChainsWithSufficientBalance(
     address: string,
     requiredAmount: bigint
-): Promise<{ chainId: number; balance: bigint; chainName: string }[]> {
-    const balances = await getAllJPYCBalances(address);
+): Promise<ChainBalance[]> {
+    const { perChain } = await getAllJPYCBalances(address);
 
-    const chainNames: Record<number, string> = {
-        [CHAIN_IDS.ETHEREUM]: "Ethereum",
-        [CHAIN_IDS.POLYGON]: "Polygon",
-        [CHAIN_IDS.SEPOLIA]: "Sepolia",
-    };
-
-    return balances
-        .filter((b) => b.balance >= requiredAmount)
-        .map((b) => ({
-            chainId: b.chainId,
-            balance: b.balance,
-            chainName: chainNames[b.chainId] || "Unknown",
-        }));
+    return perChain.filter((b) => b.balance >= requiredAmount);
 }
 
 // Check JPYC allowance for the router contract
@@ -102,18 +146,19 @@ export async function getJPYCAllowance(
     chainId: number
 ): Promise<bigint> {
     const client = getClient(chainId);
-    const config = CHAIN_CONFIGS[chainId];
+    const jpycAddress = getJPYCAddress(chainId);
+    const routerAddress = getRouterAddress(chainId);
 
-    if (!config.routerAddress) {
-        throw new Error(`Router not deployed on chain ${chainId}`);
+    if (!jpycAddress || !routerAddress) {
+        return BigInt(0);
     }
 
     try {
         const allowance = await client.readContract({
-            address: JPYC_ADDRESS as `0x${string}`,
+            address: jpycAddress,
             abi: ERC20_ABI,
             functionName: "allowance",
-            args: [ownerAddress as `0x${string}`, config.routerAddress as `0x${string}`],
+            args: [ownerAddress as `0x${string}`, routerAddress],
         });
 
         return allowance as bigint;
@@ -137,13 +182,13 @@ export async function getPaymentOnChain(
     refunded?: boolean;
 } | null> {
     const client = getClient(chainId);
-    const config = CHAIN_CONFIGS[chainId];
+    const routerAddress = getRouterAddress(chainId);
 
-    if (!config.routerAddress) return null;
+    if (!routerAddress) return null;
 
     try {
         const payment = await client.readContract({
-            address: config.routerAddress as `0x${string}`,
+            address: routerAddress,
             abi: ROUTER_ABI,
             functionName: "getPayment",
             args: [paymentId as `0x${string}`],
@@ -176,19 +221,26 @@ export async function getPaymentOnChain(
     }
 }
 
-// Check if merchant is registered on-chain
-export async function isMerchantRegistered(
+// Merchant registration status per chain
+export interface MerchantRegistrationStatus {
+    [CHAIN_IDS.SEPOLIA]: boolean;
+    [CHAIN_IDS.AMOY]: boolean;
+    isFullyRegistered: boolean;
+}
+
+// Check if merchant is registered on-chain (single chain)
+export async function isMerchantRegisteredOnChain(
     address: string,
     chainId: number
 ): Promise<boolean> {
     const client = getClient(chainId);
-    const config = CHAIN_CONFIGS[chainId];
+    const routerAddress = getRouterAddress(chainId);
 
-    if (!config.routerAddress) return false;
+    if (!routerAddress) return false;
 
     try {
         const isRegistered = await client.readContract({
-            address: config.routerAddress as `0x${string}`,
+            address: routerAddress,
             abi: ROUTER_ABI,
             functionName: "merchants",
             args: [address as `0x${string}`],
@@ -201,19 +253,35 @@ export async function isMerchantRegistered(
     }
 }
 
+// Check merchant registration on all active chains
+export async function getMerchantRegistrationStatus(
+    address: string
+): Promise<MerchantRegistrationStatus> {
+    const [sepolia, amoy] = await Promise.all([
+        isMerchantRegisteredOnChain(address, CHAIN_IDS.SEPOLIA),
+        isMerchantRegisteredOnChain(address, CHAIN_IDS.AMOY),
+    ]);
+
+    return {
+        [CHAIN_IDS.SEPOLIA]: sepolia,
+        [CHAIN_IDS.AMOY]: amoy,
+        isFullyRegistered: sepolia && amoy,
+    };
+}
+
 // Check if payment can be refunded
 export async function canRefundPayment(
     paymentId: string,
     chainId: number
 ): Promise<boolean> {
     const client = getClient(chainId);
-    const config = CHAIN_CONFIGS[chainId];
+    const routerAddress = getRouterAddress(chainId);
 
-    if (!config.routerAddress) return false;
+    if (!routerAddress) return false;
 
     try {
         const canRefund = await client.readContract({
-            address: config.routerAddress as `0x${string}`,
+            address: routerAddress,
             abi: ROUTER_ABI,
             functionName: "canRefund",
             args: [paymentId as `0x${string}`],

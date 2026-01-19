@@ -22,17 +22,17 @@ const CHAIN_CONFIGS: Record<number, { chain: Chain; rpcUrl: string; routerAddres
     [CHAIN_IDS.ETHEREUM]: {
         chain: mainnet,
         rpcUrl: RPC_URLS[CHAIN_IDS.ETHEREUM],
-        routerAddress: ROUTER_ADDRESSES.ETHEREUM,
+        routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.ETHEREUM],
     },
     [CHAIN_IDS.POLYGON]: {
         chain: polygon,
         rpcUrl: RPC_URLS[CHAIN_IDS.POLYGON],
-        routerAddress: ROUTER_ADDRESSES.POLYGON,
+        routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.POLYGON],
     },
     [CHAIN_IDS.SEPOLIA]: {
         chain: sepolia,
         rpcUrl: RPC_URLS[CHAIN_IDS.SEPOLIA],
-        routerAddress: ROUTER_ADDRESSES.SEPOLIA,
+        routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA],
     },
 };
 

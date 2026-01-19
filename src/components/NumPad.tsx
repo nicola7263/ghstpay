@@ -2,13 +2,21 @@
 
 import { useRef, useCallback } from "react";
 
-interface NumPadProps {
+export interface NumPadProps {
     value: string;
     onChange: (value: string) => void;
     maxLength?: number;
+    onConfirm?: () => void;
+    confirmText?: string;
 }
 
-export default function NumPad({ value, onChange, maxLength = 9 }: NumPadProps) {
+export default function NumPad({
+    value,
+    onChange,
+    maxLength = 9,
+    onConfirm,
+    confirmText = "確定"
+}: NumPadProps) {
     const longPressTimer = useRef<NodeJS.Timeout | null>(null);
     const isLongPress = useRef(false);
 
@@ -65,44 +73,60 @@ export default function NumPad({ value, onChange, maxLength = 9 }: NumPadProps) 
     ];
 
     return (
-        <div className="grid grid-cols-3 gap-2">
-            {buttons.flat().map((btn) => (
+        <div className="w-full space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+                {buttons.flat().map((btn) => (
+                    <button
+                        key={btn}
+                        type="button"
+                        className={`
+                            h-16 rounded-xl text-2xl font-medium
+                            transition-all active:scale-95
+                            ${btn === "×"
+                                ? "bg-[#F5F7FA] text-[#6B7280]"
+                                : "bg-[#F5F7FA] text-[#1A1A2E] hover:bg-[#E5E7EB]"
+                            }
+                        `}
+                        onClick={() => {
+                            if (btn !== "×") handleInput(btn);
+                        }}
+                        onMouseDown={() => {
+                            if (btn === "×") handleDeleteStart();
+                        }}
+                        onMouseUp={() => {
+                            if (btn === "×") handleDeleteEnd();
+                        }}
+                        onMouseLeave={() => {
+                            if (btn === "×" && longPressTimer.current) {
+                                clearTimeout(longPressTimer.current);
+                                longPressTimer.current = null;
+                            }
+                        }}
+                        onTouchStart={() => {
+                            if (btn === "×") handleDeleteStart();
+                        }}
+                        onTouchEnd={() => {
+                            if (btn === "×") handleDeleteEnd();
+                        }}
+                    >
+                        {btn}
+                    </button>
+                ))}
+            </div>
+
+            {onConfirm && (
                 <button
-                    key={btn}
                     type="button"
-                    className={`
-            h-16 rounded-xl text-2xl font-medium
-            transition-all active:scale-95
-            ${btn === "×"
-                            ? "bg-[#F5F7FA] text-[#6B7280]"
-                            : "bg-[#F5F7FA] text-[#1A1A2E] hover:bg-[#E5E7EB]"
-                        }
-          `}
-                    onClick={() => {
-                        if (btn !== "×") handleInput(btn);
-                    }}
-                    onMouseDown={() => {
-                        if (btn === "×") handleDeleteStart();
-                    }}
-                    onMouseUp={() => {
-                        if (btn === "×") handleDeleteEnd();
-                    }}
-                    onMouseLeave={() => {
-                        if (btn === "×" && longPressTimer.current) {
-                            clearTimeout(longPressTimer.current);
-                            longPressTimer.current = null;
-                        }
-                    }}
-                    onTouchStart={() => {
-                        if (btn === "×") handleDeleteStart();
-                    }}
-                    onTouchEnd={() => {
-                        if (btn === "×") handleDeleteEnd();
-                    }}
+                    onClick={onConfirm}
+                    disabled={!value || value === "0"}
+                    className="w-full h-14 bg-[#0033FF] text-white rounded-xl text-lg font-semibold
+                             disabled:opacity-50 disabled:cursor-not-allowed
+                             active:scale-[0.98] transition-all"
                 >
-                    {btn}
+                    {confirmText}
                 </button>
-            ))}
+            )}
         </div>
     );
 }
+
