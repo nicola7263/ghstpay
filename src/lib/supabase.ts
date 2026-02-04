@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import { CHAIN_IDS } from "./constants";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -10,7 +11,7 @@ export function getSupabase(): SupabaseClient {
     if (!supabaseClient) {
         if (!supabaseUrl || !supabaseAnonKey) {
             throw new Error(
-                "[JPYC PAY] Supabase configuration missing. " +
+                "[GhstPay] Supabase configuration missing. " +
                 "Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env"
             );
         }
@@ -47,15 +48,15 @@ export interface MerchantRow {
     id: string;
     address: string;
     name: string;
-    icon?: string;
+    icon?: string | null;
     is_registered_onchain: boolean;
     chain_id: number;
     // Auth fields
-    auth_nonce?: string;
-    auth_nonce_expires_at?: string;
-    last_signed_at?: string;
-    session_token?: string;
-    session_expires_at?: string;
+    auth_nonce?: string | null;
+    auth_nonce_expires_at?: string | null;
+    last_signed_at?: string | null;
+    session_token?: string | null;
+    session_expires_at?: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -220,35 +221,46 @@ const NONCE_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const SESSION_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export async function generateMerchantNonce(address: string): Promise<string> {
+    const normalizedAddress = address.toLowerCase();
     const nonce = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + NONCE_EXPIRY_MS).toISOString();
 
     // Check if merchant exists
-    const existing = await getMerchant(address);
+    const existing = await getMerchant(normalizedAddress);
 
     if (existing) {
-        await updateMerchant(address, {
+        await updateMerchant(normalizedAddress, {
             auth_nonce: nonce,
             auth_nonce_expires_at: expiresAt,
         });
     } else {
-        // Create placeholder merchant (will be fully registered after signature)
-        await getSupabase()
+        const { error } = await getSupabase()
             .from('merchants')
-            .upsert({
-                address: address.toLowerCase(),
+            .insert({
+                address: normalizedAddress,
                 name: 'Pending Registration',
-                chain_id: 11155111, // Default to Sepolia
+                chain_id: CHAIN_IDS.KASPLEX,
                 auth_nonce: nonce,
                 auth_nonce_expires_at: expiresAt,
             });
+
+        if (error) {
+            if (error.code === '23505') {
+                await updateMerchant(normalizedAddress, {
+                    auth_nonce: nonce,
+                    auth_nonce_expires_at: expiresAt,
+                });
+            } else {
+                throw error;
+            }
+        }
     }
 
     return nonce;
 }
 
 export async function verifyMerchantNonce(address: string, nonce: string): Promise<boolean> {
-    const merchant = await getMerchant(address);
+    const merchant = await getMerchant(address.toLowerCase());
 
     if (!merchant || !merchant.auth_nonce || !merchant.auth_nonce_expires_at) {
         return false;
@@ -268,16 +280,17 @@ export async function verifyMerchantNonce(address: string, nonce: string): Promi
 }
 
 export async function createMerchantSession(address: string): Promise<string> {
+    const normalizedAddress = address.toLowerCase();
     const sessionToken = crypto.randomBytes(48).toString('hex');
     const expiresAt = new Date(Date.now() + SESSION_EXPIRY_MS).toISOString();
 
-    await updateMerchant(address, {
+    await updateMerchant(normalizedAddress, {
         session_token: sessionToken,
         session_expires_at: expiresAt,
         last_signed_at: new Date().toISOString(),
         // Clear used nonce
-        auth_nonce: undefined,
-        auth_nonce_expires_at: undefined,
+        auth_nonce: null,
+        auth_nonce_expires_at: null,
     });
 
     return sessionToken;

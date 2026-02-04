@@ -1,6 +1,5 @@
-import { createPublicClient, http, parseAbiItem, Chain, formatUnits } from "viem";
-import { mainnet, polygon, sepolia } from "viem/chains";
-import { CHAIN_IDS, RPC_URLS, ROUTER_ADDRESSES, CHAIN_NAMES } from "./constants";
+import { createPublicClient, http, Chain, formatUnits, defineChain } from "viem";
+import { CHAIN_IDS, RPC_URLS, ROUTER_ADDRESSES, CHAIN_NAMES, NATIVE_TOKEN_DECIMALS } from "./constants";
 import { ROUTER_ABI } from "./abi";
 
 // Transaction types
@@ -17,22 +16,43 @@ export interface TransactionRecord {
     chainName: string;
 }
 
+const kasplex = defineChain({
+    id: CHAIN_IDS.KASPLEX,
+    name: "Kasplex zkEVM Testnet",
+    nativeCurrency: { name: "Kaspa", symbol: "KAS", decimals: NATIVE_TOKEN_DECIMALS },
+    rpcUrls: {
+        default: { http: [RPC_URLS[CHAIN_IDS.KASPLEX]] },
+    },
+    blockExplorers: {
+        default: { name: "Kasplex Explorer", url: "https://explorer.testnet.kasplextest.xyz" },
+    },
+    testnet: true,
+});
+
+const igra = defineChain({
+    id: CHAIN_IDS.IGRA,
+    name: "Igra Caravel",
+    nativeCurrency: { name: "Kaspa", symbol: "KAS", decimals: NATIVE_TOKEN_DECIMALS },
+    rpcUrls: {
+        default: { http: [RPC_URLS[CHAIN_IDS.IGRA]] },
+    },
+    blockExplorers: {
+        default: { name: "Igra Explorer", url: "https://explorer.caravel.igralabs.com" },
+    },
+    testnet: true,
+});
+
 // Chain configurations
 const CHAIN_CONFIGS: Record<number, { chain: Chain; rpcUrl: string; routerAddress: string }> = {
-    [CHAIN_IDS.ETHEREUM]: {
-        chain: mainnet,
-        rpcUrl: RPC_URLS[CHAIN_IDS.ETHEREUM],
-        routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.ETHEREUM],
+    [CHAIN_IDS.KASPLEX]: {
+        chain: kasplex,
+        rpcUrl: RPC_URLS[CHAIN_IDS.KASPLEX],
+        routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.KASPLEX],
     },
-    [CHAIN_IDS.POLYGON]: {
-        chain: polygon,
-        rpcUrl: RPC_URLS[CHAIN_IDS.POLYGON],
-        routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.POLYGON],
-    },
-    [CHAIN_IDS.SEPOLIA]: {
-        chain: sepolia,
-        rpcUrl: RPC_URLS[CHAIN_IDS.SEPOLIA],
-        routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA],
+    [CHAIN_IDS.IGRA]: {
+        chain: igra,
+        rpcUrl: RPC_URLS[CHAIN_IDS.IGRA],
+        routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.IGRA],
     },
 };
 
@@ -207,7 +227,7 @@ export async function getTransactionHistory(
         limit?: number;
     }
 ): Promise<TransactionRecord[]> {
-    const chainIds = options?.chainIds || [CHAIN_IDS.ETHEREUM, CHAIN_IDS.POLYGON, CHAIN_IDS.SEPOLIA];
+    const chainIds = options?.chainIds || [CHAIN_IDS.KASPLEX, CHAIN_IDS.IGRA];
     const fromBlock = options?.fromBlock || BigInt(0);
     const limit = options?.limit || 50;
 
@@ -260,7 +280,7 @@ export function formatTransaction(tx: TransactionRecord): {
     chainName: string;
     isPositive: boolean;
 } {
-    const amount = formatUnits(tx.amount, 18);
+    const amount = formatUnits(tx.amount, NATIVE_TOKEN_DECIMALS);
     const amountNum = parseFloat(amount);
 
     const typeLabels: Record<string, string> = {
@@ -275,7 +295,7 @@ export function formatTransaction(tx: TransactionRecord): {
         type: tx.type,
         typeLabel: typeLabels[tx.type] || tx.type,
         amount,
-        amountDisplay: `${isPositive ? "+" : "-"}${amountNum.toLocaleString("ja-JP", { maximumFractionDigits: 0 })} JPYC`,
+        amountDisplay: `${isPositive ? "+" : "-"}${amountNum.toLocaleString("ja-JP", { maximumFractionDigits: 6 })} KAS`,
         counterpartyShort: `${tx.counterparty.slice(0, 6)}...${tx.counterparty.slice(-4)}`,
         chainName: tx.chainName,
         isPositive,

@@ -3,8 +3,10 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useEvmAddress, useIsInitialized } from "@coinbase/cdp-hooks";
-import { getAllJPYCBalances, formatJPYC, TotalBalance } from "@/lib/onchain";
-import { CHAIN_SHORT_NAMES } from "@/lib/constants";
+import { getAllKASBalances, formatKAS, TotalBalance } from "@/lib/onchain";
+import { CHAIN_IDS, CHAIN_SHORT_NAMES, NATIVE_TOKEN_SYMBOL } from "@/lib/constants";
+import { getTransactionHistory, formatTransaction, TransactionRecord } from "@/lib/history";
+import { DesktopSidebar } from "@/components/DesktopSidebar";
 
 export default function HomePage() {
   const { isInitialized } = useIsInitialized();
@@ -13,6 +15,8 @@ export default function HomePage() {
   const [isLoadingBalance, setIsLoadingBalance] = useState(true);
   const [balanceData, setBalanceData] = useState<TotalBalance | null>(null);
   const [showChainBreakdown, setShowChainBreakdown] = useState(false);
+  const [recentTransactions, setRecentTransactions] = useState<TransactionRecord[]>([]);
+  const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
 
   // Fetch real balances
   const fetchBalances = useCallback(async () => {
@@ -20,7 +24,7 @@ export default function HomePage() {
 
     setIsLoadingBalance(true);
     try {
-      const data = await getAllJPYCBalances(evmAddress);
+      const data = await getAllKASBalances(evmAddress);
       setBalanceData(data);
     } catch (error) {
       console.error("Error fetching balances:", error);
@@ -29,28 +33,40 @@ export default function HomePage() {
     }
   }, [evmAddress]);
 
+  const fetchRecentTransactions = useCallback(async () => {
+    if (!evmAddress) return;
+    setIsLoadingTransactions(true);
+    try {
+      const txs = await getTransactionHistory(evmAddress, {
+        chainIds: [CHAIN_IDS.KASPLEX, CHAIN_IDS.IGRA],
+        limit: 4,
+      });
+      setRecentTransactions(txs);
+    } catch (error) {
+      console.error("Error fetching transactions:", error);
+    } finally {
+      setIsLoadingTransactions(false);
+    }
+  }, [evmAddress]);
+
   useEffect(() => {
     if (isInitialized && evmAddress) {
       fetchBalances();
+      fetchRecentTransactions();
     }
-  }, [isInitialized, evmAddress, fetchBalances]);
+  }, [isInitialized, evmAddress, fetchBalances, fetchRecentTransactions]);
 
   // Format total balance for display
   const totalBalanceDisplay = balanceData
-    ? formatJPYC(balanceData.total)
+    ? formatKAS(balanceData.total)
     : "0";
 
-  // Mock transactions (will be replaced with real data later)
-  const transactions = [
-    { id: 1, name: "カフェABC", amount: -500, date: "今日" },
-    { id: 2, name: "田中さん", amount: 2000, date: "昨日" },
-    { id: 3, name: "コンビニXYZ", amount: -380, date: "1/14" },
-  ];
+  const hasRecentTransactions = recentTransactions.length > 0;
 
   if (!isInitialized) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-4 border-[#0033FF] border-t-transparent rounded-full" />
+      <div className="min-h-screen bg-[#F5F6FA] flex items-center justify-center">
+        <div className="animate-spin w-8 h-8 border-4 border-[#0F172A] border-t-transparent rounded-full" />
       </div>
     );
   }
@@ -60,173 +76,266 @@ export default function HomePage() {
     : "未接続";
 
   return (
-    <div className="min-h-screen bg-white">
-      {/* Header */}
-      <header className="flex items-center justify-between px-4 py-4 border-b border-[#F5F7FA]">
-        <button onClick={() => setIsMenuOpen(!isMenuOpen)} className="p-2 -ml-2">
-          <svg className="w-6 h-6 text-[#1A1A2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-        </button>
-        <h1 className="text-lg font-bold text-[#0033FF]">JPYC PAY</h1>
-        <button onClick={fetchBalances} className="p-2 -mr-2" title="残高を更新">
-          <svg className={`w-5 h-5 text-[#6B7280] ${isLoadingBalance ? "animate-spin" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
-        </button>
-      </header>
-
-      {/* Balance */}
-      <div className="px-6 py-8 text-center">
-        <p className="text-sm text-[#6B7280] mb-1">残高</p>
-        {isLoadingBalance ? (
-          <div className="h-12 flex items-center justify-center">
-            <div className="animate-pulse bg-[#F5F7FA] rounded-lg h-10 w-40" />
+    <div className="min-h-screen bg-[#F5F6FA]">
+      {/* Mobile Layout */}
+      <div className="lg:hidden">
+        <header className="flex items-center justify-between px-4 py-5">
+          <button onClick={() => setIsMenuOpen(!isMenuOpen)} className="p-2 -ml-2">
+            <svg className="w-6 h-6 text-[#0F172A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-[#0F172A] flex items-center justify-center">
+              <img src="/icons/ghostpay2.svg" alt="GhstPay" className="w-5 h-5" />
+            </div>
+            <h1 className="text-base font-semibold text-[#0F172A]">GhstPay</h1>
           </div>
-        ) : (
-          <>
-            <button
-              onClick={() => setShowChainBreakdown(!showChainBreakdown)}
-              className="text-4xl font-bold text-[#1A1A2E] hover:opacity-80 transition-opacity"
-            >
-              ¥{totalBalanceDisplay} <span className="text-lg font-normal ml-1">JPYC</span>
-            </button>
+          <button onClick={fetchBalances} className="p-2 -mr-2" title="残高を更新">
+            <svg className={`w-5 h-5 text-[#6B7280] ${isLoadingBalance ? "animate-spin" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+          </button>
+        </header>
 
-            {/* Chain Breakdown */}
-            {showChainBreakdown && balanceData && (
-              <div className="mt-4 space-y-2 animate-fade-in">
-                {balanceData.perChain.map((chain) => (
-                  <div
-                    key={chain.chainId}
-                    className="flex items-center justify-between px-4 py-2 bg-[#F5F7FA] rounded-lg mx-auto max-w-xs"
-                  >
-                    <span className="text-sm text-[#6B7280]">
-                      {chain.chainName}
-                    </span>
-                    <span className="text-sm font-medium text-[#1A1A2E]">
-                      ¥{formatJPYC(chain.balance)} JPYC
-                    </span>
-                  </div>
-                ))}
-                <p className="text-xs text-[#9CA3AF] mt-2">
-                  タップで内訳を閉じる
-                </p>
+        <div className="px-4">
+          <div className="ghst-card-dark p-6">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs uppercase tracking-widest text-white/60">Total Balance</p>
+                <div className="mt-3 text-3xl font-semibold text-white">
+                  {isLoadingBalance ? "--" : totalBalanceDisplay}
+                  <span className="text-sm text-white/60 ml-2">{NATIVE_TOKEN_SYMBOL}</span>
+                </div>
               </div>
-            )}
+              <div className="w-12 h-12 rounded-xl bg-white/10" />
+            </div>
+            <div className="mt-6 flex gap-3">
+              <Link href="/receive" className="px-4 py-2 ghst-btn-primary text-sm">
+                受け取る
+              </Link>
+              <Link href="/send" className="px-4 py-2 ghst-btn-ghost text-sm">
+                送る
+              </Link>
+            </div>
+          </div>
+        </div>
 
-            {!showChainBreakdown && (
-              <p className="text-xs text-[#9CA3AF] mt-2">
-                タップでチェーン別内訳を表示
-              </p>
+        <div className="mt-6 px-4 grid grid-cols-3 gap-3">
+          <Link href="/pay" className="ghst-card p-4 flex flex-col items-center gap-2">
+            <div className="w-10 h-10 ghst-icon-tile flex items-center justify-center">
+              <svg className="w-6 h-6 text-[#0F172A]" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M3 3h6v6H3V3zm2 2v2h2V5H5zm8-2h6v6h-6V3zm2 2v2h2V5h-2zM3 13h6v6H3v-6zm2 2v2h2v-2H5zm13-2h1v1h-1v-1zm-3 0h1v3h-1v-3zm3 2h1v1h-1v-1zm-3 2h1v3h-1v-3zm2 0h3v1h-3v-1zm0 2h1v1h-1v-1zm2 0h1v1h-1v-1z" />
+              </svg>
+            </div>
+            <span className="text-xs font-semibold text-[#0F172A]">Pay</span>
+          </Link>
+          <Link href="/send" className="ghst-card p-4 flex flex-col items-center gap-2">
+            <div className="w-10 h-10 ghst-icon-tile flex items-center justify-center">
+              <span className="text-lg">➤</span>
+            </div>
+            <span className="text-xs font-semibold text-[#0F172A]">Send</span>
+          </Link>
+          <Link href="/receive" className="ghst-card p-4 flex flex-col items-center gap-2">
+            <div className="w-10 h-10 ghst-icon-tile flex items-center justify-center">
+              <span className="text-lg">⬇</span>
+            </div>
+            <span className="text-xs font-semibold text-[#0F172A]">Receive</span>
+          </Link>
+        </div>
+
+        <div className="mt-6 px-4">
+          <button
+            onClick={() => setShowChainBreakdown(!showChainBreakdown)}
+            className="w-full ghst-card px-4 py-3 flex items-center justify-between"
+          >
+            <span className="text-sm font-medium text-[#0F172A]">Chain Balances</span>
+            <span className="text-xs text-[#6B7280]">
+              {showChainBreakdown ? "閉じる" : "表示"}
+            </span>
+          </button>
+          {showChainBreakdown && balanceData && (
+            <div className="mt-3 ghst-card p-4 space-y-2">
+              {balanceData.perChain.map((chain) => (
+                <div key={chain.chainId} className="flex items-center justify-between text-sm">
+                  <span className="text-[#6B7280]">{chain.chainName}</span>
+                  <span className="text-[#0F172A] font-semibold">
+                    {formatKAS(chain.balance)} {NATIVE_TOKEN_SYMBOL}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-6 px-4 pb-10">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-semibold text-[#0F172A]">Recent Activity</h2>
+            <Link href="/history" className="text-xs ghst-link">View all</Link>
+          </div>
+          <div className="space-y-3">
+            {isLoadingTransactions && (
+              <div className="ghst-card px-4 py-3 text-xs text-[#98A2B3]">履歴を読み込み中...</div>
             )}
+            {!isLoadingTransactions && !hasRecentTransactions && (
+              <div className="ghst-card px-4 py-3 text-xs text-[#98A2B3]">まだ取引がありません</div>
+            )}
+            {recentTransactions.map((tx) => {
+              const formatted = formatTransaction(tx);
+              return (
+                <div key={`${tx.txHash}-${tx.type}`} className="ghst-card px-4 py-3 flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-semibold text-[#0F172A]">{formatted.typeLabel}</p>
+                    <p className="text-xs text-[#98A2B3]">{formatted.counterpartyShort} • {formatted.chainName}</p>
+                  </div>
+                  <p className={`text-sm font-semibold ${formatted.isPositive ? "text-[#12B76A]" : "text-[#0F172A]"}`}>
+                    {formatted.amountDisplay}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {isMenuOpen && (
+          <>
+            <div
+              className="fixed inset-0 bg-black/50 z-40"
+              onClick={() => setIsMenuOpen(false)}
+            />
+            <div className="fixed top-0 left-0 bottom-0 w-72 bg-white z-50 shadow-2xl p-6">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-[#0F172A] flex items-center justify-center">
+                  <img src="/icons/ghostpay2.svg" alt="GhstPay" className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-[#0F172A]">GhstPay</p>
+                  <p className="text-[11px] text-[#98A2B3] font-mono">{shortAddress}</p>
+                </div>
+              </div>
+              <nav className="mt-6 space-y-2">
+                <Link href="/history" className="block px-3 py-2 rounded-xl text-sm text-[#6B7280] hover:bg-[#F1F3F8]" onClick={() => setIsMenuOpen(false)}>
+                  Activity
+                </Link>
+                <Link href="/merchant" className="block px-3 py-2 rounded-xl text-sm text-[#6B7280] hover:bg-[#F1F3F8]" onClick={() => setIsMenuOpen(false)}>
+                  Merchant
+                </Link>
+                <Link href="/settings" className="block px-3 py-2 rounded-xl text-sm text-[#6B7280] hover:bg-[#F1F3F8]" onClick={() => setIsMenuOpen(false)}>
+                  Settings
+                </Link>
+              </nav>
+            </div>
           </>
         )}
       </div>
 
-      {/* Action Buttons */}
-      <div className="flex justify-center gap-6 px-6 pb-8">
-        <Link href="/pay" className="flex flex-col items-center gap-2">
-          <div className="w-16 h-16 bg-[#0033FF] rounded-full flex items-center justify-center shadow-lg">
-            <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
-            </svg>
-          </div>
-          <span className="text-sm text-[#1A1A2E]">支払う</span>
-        </Link>
-        <Link href="/send" className="flex flex-col items-center gap-2">
-          <div className="w-16 h-16 bg-[#1A1A2E] rounded-full flex items-center justify-center shadow-lg">
-            <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-            </svg>
-          </div>
-          <span className="text-sm text-[#1A1A2E]">送る</span>
-        </Link>
-        <Link href="/receive" className="flex flex-col items-center gap-2">
-          <div className="w-16 h-16 bg-[#10B981] rounded-full flex items-center justify-center shadow-lg">
-            <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-          </div>
-          <span className="text-sm text-[#1A1A2E]">受取る</span>
-        </Link>
-      </div>
+      {/* Desktop Layout */}
+      <div className="hidden lg:grid lg:grid-cols-[240px_1fr_320px] lg:gap-6 lg:p-6">
+        <DesktopSidebar active="dashboard" />
 
-      {/* Recent Transactions */}
-      <div className="px-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-medium text-[#6B7280]">最近の取引</h2>
-          <Link href="/history" className="text-sm text-[#0033FF]">
-            すべて見る
-          </Link>
-        </div>
-        <div className="space-y-3">
-          {transactions.map((tx) => (
-            <div
-              key={tx.id}
-              className="flex items-center justify-between py-3 border-b border-[#F5F7FA]"
-            >
+        <main className="space-y-6">
+          <div className="ghst-card-dark p-8">
+            <div className="flex items-start justify-between">
               <div>
-                <p className="font-medium text-[#1A1A2E]">{tx.name}</p>
-                <p className="text-xs text-[#6B7280]">{tx.date}</p>
+                <p className="text-xs uppercase tracking-widest text-white/60">Total Balance</p>
+                <div className="mt-4 text-4xl font-semibold text-white">
+                  {isLoadingBalance ? "--" : totalBalanceDisplay}
+                  <span className="text-base text-white/60 ml-2">{NATIVE_TOKEN_SYMBOL}</span>
+                </div>
+                <div className="mt-6 flex gap-3">
+                  <Link href="/receive" className="px-5 py-2 ghst-btn-primary text-sm">受け取る</Link>
+                  <Link href="/send" className="px-5 py-2 ghst-btn-ghost text-sm">送る</Link>
+                </div>
               </div>
-              <p className={`font-medium ${tx.amount > 0 ? "text-[#10B981]" : "text-[#1A1A2E]"}`}>
-                {tx.amount > 0 ? "+" : ""}
-                {tx.amount.toLocaleString()} JPYC
-              </p>
+              <div className="w-16 h-16 rounded-2xl bg-white/10" />
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Menu Overlay */}
-      {isMenuOpen && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/50 z-40"
-            onClick={() => setIsMenuOpen(false)}
-          />
-          <div className="fixed top-0 left-0 bottom-0 w-72 bg-white z-50 shadow-2xl">
-            <div className="p-6 border-b border-[#F5F7FA]">
-              <h2 className="text-lg font-bold text-[#0033FF]">JPYC PAY</h2>
-              <p className="text-xs text-[#6B7280] mt-1 font-mono">{shortAddress}</p>
-            </div>
-            <nav className="p-4 space-y-2">
-              <Link
-                href="/history"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-[#F5F7FA]"
-                onClick={() => setIsMenuOpen(false)}
-              >
-                <svg className="w-5 h-5 text-[#6B7280]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span className="text-[#1A1A2E]">履歴</span>
-              </Link>
-              <Link
-                href="/settings"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-[#F5F7FA]"
-                onClick={() => setIsMenuOpen(false)}
-              >
-                <svg className="w-5 h-5 text-[#6B7280]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-                <span className="text-[#1A1A2E]">設定</span>
-              </Link>
-              <div className="border-t border-[#F5F7FA] my-4" />
-              <Link
-                href="/merchant"
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-[#F5F7FA]"
-                onClick={() => setIsMenuOpen(false)}
-              >
-                <svg className="w-5 h-5 text-[#6B7280]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                </svg>
-                <span className="text-[#1A1A2E]">店舗モード</span>
-              </Link>
-            </nav>
           </div>
-        </>
-      )}
+
+          <div className="grid grid-cols-3 gap-4">
+            <Link href="/pay" className="ghst-card p-6 flex flex-col gap-6">
+              <div className="w-12 h-12 ghst-icon-tile flex items-center justify-center">
+                <svg className="w-6 h-6 text-[#0F172A]" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 3h6v6H3V3zm2 2v2h2V5H5zm8-2h6v6h-6V3zm2 2v2h2V5h-2zM3 13h6v6H3v-6zm2 2v2h2v-2H5zm13-2h1v1h-1v-1zm-3 0h1v3h-1v-3zm3 2h1v1h-1v-1zm-3 2h1v3h-1v-3zm2 0h3v1h-3v-1zm0 2h1v1h-1v-1zm2 0h1v1h-1v-1z" />
+                </svg>
+              </div>
+              <div>
+                <p className="text-xs text-[#98A2B3]">Pay</p>
+                <p className="text-base font-semibold text-[#0F172A]">QR決済</p>
+              </div>
+            </Link>
+            <Link href="/send" className="ghst-card p-6 flex flex-col gap-6">
+              <div className="w-12 h-12 ghst-icon-tile flex items-center justify-center">
+                <span className="text-xl">➤</span>
+              </div>
+              <div>
+                <p className="text-xs text-[#98A2B3]">Send</p>
+                <p className="text-base font-semibold text-[#0F172A]">送金</p>
+              </div>
+            </Link>
+            <Link href="/receive" className="ghst-card p-6 flex flex-col gap-6">
+              <div className="w-12 h-12 ghst-icon-tile flex items-center justify-center">
+                <span className="text-xl">⬇</span>
+              </div>
+              <div>
+                <p className="text-xs text-[#98A2B3]">Receive</p>
+                <p className="text-base font-semibold text-[#0F172A]">受取</p>
+              </div>
+            </Link>
+          </div>
+
+          <div className="ghst-card p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold text-[#0F172A]">Chain Balances</h3>
+              <span className="text-xs text-[#98A2B3]">{Object.values(CHAIN_SHORT_NAMES).join(" · ")}</span>
+            </div>
+            {isLoadingBalance ? (
+              <div className="h-24 flex items-center justify-center text-xs text-[#98A2B3]">読み込み中...</div>
+            ) : balanceData ? (
+              <div className="space-y-2">
+                {balanceData.perChain.map((chain) => (
+                  <div key={chain.chainId} className="flex items-center justify-between text-sm">
+                    <span className="text-[#6B7280]">{chain.chainName}</span>
+                    <span className="text-[#0F172A] font-semibold">
+                      {formatKAS(chain.balance)} {NATIVE_TOKEN_SYMBOL}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-sm text-[#98A2B3]">残高情報がありません</div>
+            )}
+          </div>
+        </main>
+
+        <aside className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-[#0F172A]">Activity</h3>
+            <Link href="/history" className="text-xs ghst-link">View all</Link>
+          </div>
+          <div className="space-y-3">
+            {isLoadingTransactions && (
+              <div className="ghst-card p-4 text-xs text-[#98A2B3]">履歴を読み込み中...</div>
+            )}
+            {!isLoadingTransactions && !hasRecentTransactions && (
+              <div className="ghst-card p-4 text-xs text-[#98A2B3]">まだ取引がありません</div>
+            )}
+            {recentTransactions.map((tx) => {
+              const formatted = formatTransaction(tx);
+              return (
+                <div key={`${tx.txHash}-${tx.type}`} className="ghst-card p-4 flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-semibold text-[#0F172A]">{formatted.typeLabel}</p>
+                    <p className="text-xs text-[#98A2B3]">{formatted.counterpartyShort} • {formatted.chainName}</p>
+                  </div>
+                  <p className={`text-sm font-semibold ${formatted.isPositive ? "text-[#12B76A]" : "text-[#0F172A]"}`}>
+                    {formatted.amountDisplay}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }

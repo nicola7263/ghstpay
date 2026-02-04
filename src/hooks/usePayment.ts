@@ -1,14 +1,12 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useSendUserOperation, useEvmAddress, useEvmSmartAccounts, useWaitForUserOperation } from "@coinbase/cdp-hooks";
-import { encodeFunctionData, parseUnits } from "viem";
-import { JPYC_ADDRESSES, ROUTER_ADDRESSES, CHAIN_IDS } from "@/lib/constants";
-import { ROUTER_ABI, ERC20_ABI } from "@/lib/abi";
-import { getJPYCAllowance, getChainsWithSufficientBalance, getAllJPYCBalances } from "@/lib/onchain";
+import { useEvmAddress, useEvmAccounts, useSignEvmTransaction } from "@coinbase/cdp-hooks";
+import { encodeFunctionData } from "viem";
+import { ROUTER_ADDRESSES, CHAIN_IDS, CHAIN_NAMES, ACTIVE_CHAINS, NATIVE_TOKEN_ADDRESS } from "@/lib/constants";
+import { ROUTER_ABI } from "@/lib/abi";
+import { getChainsWithSufficientBalance, getPublicClient, getPaymentOnChain } from "@/lib/onchain";
 
-// Initial approval amount (30,000 JPYC) - to avoid repeated approvals
-const INITIAL_APPROVE_AMOUNT = parseUnits("30000", 18);
 
 export interface PaymentParams {
     paymentId: string;
@@ -23,20 +21,72 @@ export interface ChainOption {
     hasEnough: boolean;
 }
 
-// Map chainId to network name for CDP
-// CDP supports: ethereum, polygon, base, base-sepolia, ethereum-sepolia, polygon-amoy
-function getNetworkName(chainId: number): string {
-    switch (chainId) {
-        case CHAIN_IDS.ETHEREUM:
-            return "ethereum";
-        case CHAIN_IDS.POLYGON:
-            return "polygon";
-        case CHAIN_IDS.AMOY:
-            return "polygon-amoy";
-        case CHAIN_IDS.SEPOLIA:
-        default:
-            return "ethereum-sepolia";
+type SignEvmTransaction = (params: {
+    evmAccount: `0x${string}`;
+    transaction: {
+        to: `0x${string}`;
+        data: `0x${string}`;
+        value?: bigint;
+        gas?: bigint;
+        chainId: number;
+        maxFeePerGas?: bigint;
+        maxPriorityFeePerGas?: bigint;
+        gasPrice?: bigint;
+        type?: "eip1559" | "legacy";
+    };
+}) => Promise<{ signedTransaction?: `0x${string}` }>;
+
+async function signAndSendTransaction(params: {
+    signEvmTransaction: SignEvmTransaction;
+    from: `0x${string}`;
+    chainId: number;
+    to: `0x${string}`;
+    data: `0x${string}`;
+    value?: bigint;
+}): Promise<string> {
+    const { signEvmTransaction, from, chainId, to, data, value } = params;
+    const client = getPublicClient(chainId);
+
+    const gas = await client.estimateGas({
+        account: from,
+        to,
+        data,
+        value: value ?? BigInt(0),
+    });
+
+    const feeData = await client.estimateFeesPerGas().catch(() => null);
+
+    const tx = feeData?.maxFeePerGas && feeData.maxPriorityFeePerGas
+        ? {
+            to,
+            data,
+            value,
+            gas,
+            chainId,
+            type: "eip1559" as const,
+            maxFeePerGas: feeData.maxFeePerGas,
+            maxPriorityFeePerGas: feeData.maxPriorityFeePerGas,
+        }
+        : {
+            to,
+            data,
+            value,
+            gas,
+            chainId,
+            type: "legacy" as const,
+            gasPrice: await client.getGasPrice(),
+        };
+
+    const { signedTransaction } = await signEvmTransaction({
+        evmAccount: from,
+        transaction: tx,
+    });
+
+    if (!signedTransaction) {
+        throw new Error("トランザクションの署名に失敗しました");
     }
+
+    return client.sendRawTransaction({ serializedTransaction: signedTransaction });
 }
 
 // Get router address for chain
@@ -45,28 +95,19 @@ function getRouterAddress(chainId: number): string | null {
     return address || null;
 }
 
-// Get JPYC address for chain
-function getJPYCAddress(chainId: number): string | null {
-    const address = JPYC_ADDRESSES[chainId];
-    return address || null;
-}
-
 export function usePayment() {
     const { evmAddress } = useEvmAddress();
-    const { evmSmartAccounts } = useEvmSmartAccounts();
-    const { sendUserOperation, status } = useSendUserOperation();
+    const { evmAccounts } = useEvmAccounts();
+    const { signEvmTransaction } = useSignEvmTransaction();
+
+    const eoaAddress = evmAccounts?.[0]?.address;
 
     const [isLoadingBalances, setIsLoadingBalances] = useState(false);
     const [chainOptions, setChainOptions] = useState<ChainOption[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [txHash, setTxHash] = useState<string | null>(null);
-    const [userOpHash, setUserOpHash] = useState<string | null>(null);
-
-    const isPending = status === "pending";
-    const isSuccess = status === "success";
-
-    // Get the first smart account
-    const smartAccount = evmSmartAccounts?.[0];
+    const [isPending, setIsPending] = useState(false);
+    const [isSuccess, setIsSuccess] = useState(false);
 
     // Check balances on all chains and auto-select the best one
     const checkBalances = useCallback(async (requiredAmount: string) => {
@@ -82,10 +123,12 @@ export function usePayment() {
             const amount = BigInt(requiredAmount);
             const chainsWithBalance = await getChainsWithSufficientBalance(evmAddress, amount);
 
-            const options: ChainOption[] = [
-                { chainId: CHAIN_IDS.ETHEREUM, chainName: "Ethereum", balance: BigInt(0), hasEnough: false },
-                { chainId: CHAIN_IDS.POLYGON, chainName: "Polygon", balance: BigInt(0), hasEnough: false },
-            ];
+            const options: ChainOption[] = ACTIVE_CHAINS.map((chainId) => ({
+                chainId,
+                chainName: CHAIN_NAMES[chainId] || "Unknown",
+                balance: BigInt(0),
+                hasEnough: false,
+            }));
 
             // Update with actual balances
             for (const chain of chainsWithBalance) {
@@ -118,8 +161,8 @@ export function usePayment() {
                 return null;
             }
 
-            // Priority: Polygon > Ethereum > Sepolia (lower gas fees first)
-            const chainPriority = [CHAIN_IDS.POLYGON, CHAIN_IDS.ETHEREUM, CHAIN_IDS.SEPOLIA];
+            // Priority: Kasplex > Igra (lower fees first)
+            const chainPriority = [CHAIN_IDS.KASPLEX, CHAIN_IDS.IGRA];
 
             for (const preferredChain of chainPriority) {
                 const found = chainsWithBalance.find(c => c.chainId === preferredChain);
@@ -136,125 +179,69 @@ export function usePayment() {
         }
     }, [evmAddress]);
 
-    // Execute payment with batched approve + pay (if needed)
+    // Execute payment with native KAS
     const executePayment = useCallback(async (
         params: PaymentParams,
         chainId?: number // Optional - will auto-select if not provided
-    ): Promise<{ success: boolean; txHash?: string; userOpHash?: string; error?: string; chainId?: number }> => {
-        if (!evmAddress || !smartAccount) {
+    ): Promise<{ success: boolean; txHash?: string; error?: string; chainId?: number }> => {
+        if (!evmAddress || !eoaAddress) {
             return { success: false, error: "ウォレットが接続されていません" };
         }
 
         setError(null);
+        setIsPending(true);
+        setIsSuccess(false);
 
         // Auto-select chain if not provided
         let selectedChainId: number | undefined = chainId;
         if (!selectedChainId) {
             const bestChain = await selectBestChain(params.amount);
             if (!bestChain) {
+                setIsPending(false);
                 return { success: false, error: "支払いに十分な残高がありません" };
             }
             selectedChainId = bestChain;
         }
 
         const routerAddress = getRouterAddress(selectedChainId);
-        const jpycAddress = getJPYCAddress(selectedChainId);
-        if (!routerAddress || !jpycAddress) {
+        if (!routerAddress) {
+            setIsPending(false);
             return { success: false, error: "このチェーンではまだサポートされていません" };
         }
 
         try {
             const amount = BigInt(params.amount);
-            const network = getNetworkName(selectedChainId);
-
-            // Check current allowance
-            const allowance = await getJPYCAllowance(evmAddress, selectedChainId);
-
-            // Build batch of calls
-            const calls: { to: `0x${string}`; data: `0x${string}`; value: bigint }[] = [];
-
-            // If allowance is 0, approve INITIAL_APPROVE_AMOUNT (30,000 JPYC) for future payments
-            // If allowance exists but insufficient, approve just the needed amount
-            if (allowance === BigInt(0)) {
-                // First time: approve 30,000 JPYC
-                const approveData = encodeFunctionData({
-                    abi: ERC20_ABI,
-                    functionName: "approve",
-                    args: [routerAddress as `0x${string}`, INITIAL_APPROVE_AMOUNT],
-                });
-                calls.push({
-                    to: jpycAddress as `0x${string}`,
-                    data: approveData,
-                    value: BigInt(0),
-                });
-            } else if (allowance < amount) {
-                // Existing allowance but insufficient: approve exact amount needed
-                const approveData = encodeFunctionData({
-                    abi: ERC20_ABI,
-                    functionName: "approve",
-                    args: [routerAddress as `0x${string}`, amount],
-                });
-                calls.push({
-                    to: jpycAddress as `0x${string}`,
-                    data: approveData,
-                    value: BigInt(0),
-                });
-            }
-
-            // Add pay call
             const payData = encodeFunctionData({
                 abi: ROUTER_ABI,
-                functionName: "pay",
+                functionName: "payNative",
                 args: [
                     params.paymentId as `0x${string}`,
-                    jpycAddress as `0x${string}`,
                     params.merchant as `0x${string}`,
                     amount,
                 ],
             });
-            calls.push({
+
+            const hash = await signAndSendTransaction({
+                signEvmTransaction,
+                from: eoaAddress as `0x${string}`,
+                chainId: selectedChainId,
                 to: routerAddress as `0x${string}`,
                 data: payData,
-                value: BigInt(0),
+                value: amount,
             });
 
-            // Send batched user operation (approve + pay in single UserOp!)
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const result = await sendUserOperation({
-                evmSmartAccount: smartAccount.address as `0x${string}`,
-                network: network as any,
-                calls, // Batched calls!
-            });
+            setTxHash(hash);
+            setIsSuccess(true);
 
-            if (result?.userOperationHash) {
-                setUserOpHash(result.userOperationHash);
-                // Note: userOperationHash != txHash
-                // We store userOpHash and later resolve to actual txHash
-                return {
-                    success: true,
-                    userOpHash: result.userOperationHash,
-                    chainId: selectedChainId,
-                };
-            }
-
-            return { success: false, error: "トランザクションの送信に失敗しました" };
+            return { success: true, txHash: hash, chainId: selectedChainId };
         } catch (err: unknown) {
-            let errorMessage = "支払いに失敗しました";
-
-            if (err instanceof Error) {
-                if (err.message.includes("insufficient balance")) {
-                    errorMessage = "ガス代が不足しています。ウォレットにSepolia ETHを入金してください。";
-                } else if (err.message.includes("user rejected")) {
-                    errorMessage = "トランザクションがキャンセルされました";
-                } else {
-                    errorMessage = err.message;
-                }
-            }
-
+            const errorMessage = err instanceof Error ? err.message : "支払いに失敗しました";
             setError(errorMessage);
             return { success: false, error: errorMessage };
+        } finally {
+            setIsPending(false);
         }
-    }, [evmAddress, smartAccount, sendUserOperation, selectBestChain]);
+    }, [evmAddress, eoaAddress, signEvmTransaction, selectBestChain]);
 
     return {
         checkBalances,
@@ -265,7 +252,6 @@ export function usePayment() {
         isPending,
         isSuccess,
         txHash,
-        userOpHash,
         error,
     };
 }
@@ -273,20 +259,20 @@ export function usePayment() {
 // Hook for refunds (merchant only)
 export function useRefund() {
     const { evmAddress } = useEvmAddress();
-    const { evmSmartAccounts } = useEvmSmartAccounts();
-    const { sendUserOperation, status } = useSendUserOperation();
+    const { evmAccounts } = useEvmAccounts();
+    const { signEvmTransaction } = useSignEvmTransaction();
+
+    const eoaAddress = evmAccounts?.[0]?.address;
 
     const [error, setError] = useState<string | null>(null);
-    const [userOpHash, setUserOpHash] = useState<string | null>(null);
-
-    const isPending = status === "pending";
-    const smartAccount = evmSmartAccounts?.[0];
+    const [txHash, setTxHash] = useState<string | null>(null);
+    const [isPending, setIsPending] = useState(false);
 
     const executeRefund = useCallback(async (
         paymentId: string,
         chainId: number
-    ): Promise<{ success: boolean; userOpHash?: string; error?: string }> => {
-        if (!evmAddress || !smartAccount) {
+    ): Promise<{ success: boolean; txHash?: string; error?: string }> => {
+        if (!evmAddress || !eoaAddress) {
             return { success: false, error: "ウォレットが接続されていません" };
         }
 
@@ -296,50 +282,47 @@ export function useRefund() {
         }
 
         setError(null);
+        setIsPending(true);
 
         try {
-            const network = getNetworkName(chainId);
+            const payment = await getPaymentOnChain(paymentId, chainId);
+            if (!payment?.exists || !payment.amount || !payment.fee) {
+                return { success: false, error: "支払い情報が見つかりません" };
+            }
 
-            // For refund, merchant needs to approve the net amount first
-            // Get payment details to calculate net amount
-            // Note: This is simplified - in production, fetch from on-chain
+            const isNative = !payment.token || payment.token.toLowerCase() === NATIVE_TOKEN_ADDRESS.toLowerCase();
+            const netAmount = payment.amount - payment.fee;
 
-            // Encode refund call
             const refundData = encodeFunctionData({
                 abi: ROUTER_ABI,
-                functionName: "refund",
+                functionName: isNative ? "refundNative" : "refund",
                 args: [paymentId as `0x${string}`],
             });
 
-            // Send refund transaction
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const result = await sendUserOperation({
-                evmSmartAccount: smartAccount.address as `0x${string}`,
-                network: network as any,
-                calls: [{
-                    to: routerAddress as `0x${string}`,
-                    data: refundData,
-                    value: BigInt(0),
-                }],
+            const hash = await signAndSendTransaction({
+                signEvmTransaction,
+                from: eoaAddress as `0x${string}`,
+                chainId,
+                to: routerAddress as `0x${string}`,
+                data: refundData,
+                value: isNative ? netAmount : BigInt(0),
             });
 
-            if (result?.userOperationHash) {
-                setUserOpHash(result.userOperationHash);
-                return { success: true, userOpHash: result.userOperationHash };
-            }
-
-            return { success: false, error: "返金トランザクションの送信に失敗しました" };
+            setTxHash(hash);
+            return { success: true, txHash: hash };
         } catch (err: unknown) {
             const errorMessage = err instanceof Error ? err.message : "返金に失敗しました";
             setError(errorMessage);
             return { success: false, error: errorMessage };
+        } finally {
+            setIsPending(false);
         }
-    }, [evmAddress, smartAccount, sendUserOperation]);
+    }, [evmAddress, eoaAddress, signEvmTransaction]);
 
     return {
         executeRefund,
         isPending,
-        userOpHash,
+        txHash,
         error,
     };
 }
@@ -347,19 +330,19 @@ export function useRefund() {
 // Hook for merchant registration
 export function useMerchantRegistration() {
     const { evmAddress } = useEvmAddress();
-    const { evmSmartAccounts } = useEvmSmartAccounts();
-    const { sendUserOperation, status } = useSendUserOperation();
+    const { evmAccounts } = useEvmAccounts();
+    const { signEvmTransaction } = useSignEvmTransaction();
+
+    const eoaAddress = evmAccounts?.[0]?.address;
 
     const [error, setError] = useState<string | null>(null);
-    const [userOpHash, setUserOpHash] = useState<string | null>(null);
-
-    const isPending = status === "pending";
-    const smartAccount = evmSmartAccounts?.[0];
+    const [txHash, setTxHash] = useState<string | null>(null);
+    const [isPending, setIsPending] = useState(false);
 
     const registerOnChain = useCallback(async (
         chainId: number
-    ): Promise<{ success: boolean; userOpHash?: string; error?: string }> => {
-        if (!evmAddress || !smartAccount) {
+    ): Promise<{ success: boolean; txHash?: string; error?: string }> => {
+        if (!evmAddress || !eoaAddress) {
             return { success: false, error: "ウォレットが接続されていません" };
         }
 
@@ -369,42 +352,32 @@ export function useMerchantRegistration() {
         }
 
         setError(null);
+        setIsPending(true);
 
         try {
-            const network = getNetworkName(chainId);
-
-            // Encode registerMerchant call
             const registerData = encodeFunctionData({
                 abi: ROUTER_ABI,
                 functionName: "registerMerchant",
                 args: [],
             });
 
-            // Send registration transaction
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const result = await sendUserOperation({
-                evmSmartAccount: smartAccount.address as `0x${string}`,
-                network: network as any,
-                calls: [{
-                    to: routerAddress as `0x${string}`,
-                    data: registerData,
-                    value: BigInt(0),
-                }],
+            const hash = await signAndSendTransaction({
+                signEvmTransaction,
+                from: eoaAddress as `0x${string}`,
+                chainId,
+                to: routerAddress as `0x${string}`,
+                data: registerData,
+                value: BigInt(0),
             });
 
-            if (result?.userOperationHash) {
-                setUserOpHash(result.userOperationHash);
-                return { success: true, userOpHash: result.userOperationHash };
-            }
-
-            return { success: false, error: "登録トランザクションの送信に失敗しました" };
+            setTxHash(hash);
+            return { success: true, txHash: hash };
         } catch (err: unknown) {
             let errorMessage = "店舗登録に失敗しました";
 
             if (err instanceof Error) {
-                // Check for common errors and provide user-friendly messages
                 if (err.message.includes("insufficient balance")) {
-                    errorMessage = "ガス代が不足しています。ウォレットにSepolia ETHを入金してください。";
+                    errorMessage = "ガス代が不足しています。ウォレットにKASを入金してください。";
                 } else if (err.message.includes("user rejected")) {
                     errorMessage = "トランザクションがキャンセルされました";
                 } else {
@@ -414,15 +387,17 @@ export function useMerchantRegistration() {
 
             setError(errorMessage);
             return { success: false, error: errorMessage };
+        } finally {
+            setIsPending(false);
         }
-    }, [evmAddress, smartAccount, sendUserOperation]);
+    }, [evmAddress, eoaAddress, signEvmTransaction]);
 
     // Register in both DB and on-chain
     const registerMerchant = useCallback(async (
         name: string,
         icon: string | undefined,
         chainId: number
-    ): Promise<{ success: boolean; userOpHash?: string; error?: string }> => {
+    ): Promise<{ success: boolean; txHash?: string; error?: string }> => {
         if (!evmAddress) {
             return { success: false, error: "ウォレットが接続されていません" };
         }
@@ -454,7 +429,7 @@ export function useMerchantRegistration() {
                 }
             }
 
-            return { success: true, userOpHash: onChainResult.userOpHash };
+            return { success: true, txHash: onChainResult.txHash };
         } catch (err: unknown) {
             return { success: false, error: err instanceof Error ? err.message : "店舗登録に失敗しました" };
         }
@@ -464,7 +439,133 @@ export function useMerchantRegistration() {
         registerMerchant,
         registerOnChain,
         isPending,
-        userOpHash,
+        txHash,
+        error,
+    };
+}
+
+// Hook for on-chain payment request creation (merchant)
+export function usePaymentRequest() {
+    const { evmAddress } = useEvmAddress();
+    const { evmAccounts } = useEvmAccounts();
+    const { signEvmTransaction } = useSignEvmTransaction();
+
+    const eoaAddress = evmAccounts?.[0]?.address;
+
+    const [isPending, setIsPending] = useState(false);
+    const [txHash, setTxHash] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    const createOnChainRequest = useCallback(async (params: {
+        paymentId: string;
+        chainId: number;
+        amount: bigint;
+        expiresAt: number;
+        token?: string;
+    }): Promise<{ success: boolean; txHash?: string; error?: string }> => {
+        if (!evmAddress || !eoaAddress) {
+            return { success: false, error: "ウォレットが接続されていません" };
+        }
+
+        const routerAddress = getRouterAddress(params.chainId);
+        if (!routerAddress) {
+            return { success: false, error: "このチェーンではまだサポートされていません" };
+        }
+
+        setError(null);
+        setIsPending(true);
+
+        try {
+            const requestData = encodeFunctionData({
+                abi: ROUTER_ABI,
+                functionName: "createPaymentRequest",
+                args: [
+                    params.paymentId as `0x${string}`,
+                    (params.token || NATIVE_TOKEN_ADDRESS) as `0x${string}`,
+                    params.amount,
+                    BigInt(params.expiresAt),
+                ],
+            });
+
+            const hash = await signAndSendTransaction({
+                signEvmTransaction,
+                from: eoaAddress as `0x${string}`,
+                chainId: params.chainId,
+                to: routerAddress as `0x${string}`,
+                data: requestData,
+                value: BigInt(0),
+            });
+
+            setTxHash(hash);
+            return { success: true, txHash: hash };
+        } catch (err: unknown) {
+            const errorMessage = err instanceof Error ? err.message : "オンチェーン発行に失敗しました";
+            setError(errorMessage);
+            return { success: false, error: errorMessage };
+        } finally {
+            setIsPending(false);
+        }
+    }, [evmAddress, eoaAddress, signEvmTransaction]);
+
+    return {
+        createOnChainRequest,
+        isPending,
+        txHash,
+        error,
+    };
+}
+
+// Hook for native KAS transfers (send page)
+export function useNativeTransfer() {
+    const { evmAddress } = useEvmAddress();
+    const { evmAccounts } = useEvmAccounts();
+    const { signEvmTransaction } = useSignEvmTransaction();
+
+    const eoaAddress = evmAccounts?.[0]?.address;
+
+    const [isPending, setIsPending] = useState(false);
+    const [txHash, setTxHash] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    const send = useCallback(async (params: {
+        to: string;
+        amount: bigint;
+        chainId?: number;
+    }): Promise<{ success: boolean; txHash?: string; error?: string }> => {
+        if (!evmAddress || !eoaAddress) {
+            return { success: false, error: "ウォレットが接続されていません" };
+        }
+
+        const targetChainId = params.chainId || CHAIN_IDS.KASPLEX;
+
+        setError(null);
+        setIsPending(true);
+
+        try {
+            const hash = await signAndSendTransaction({
+                signEvmTransaction,
+                from: eoaAddress as `0x${string}`,
+                chainId: targetChainId,
+                to: params.to as `0x${string}`,
+                data: "0x",
+                value: params.amount,
+            });
+
+            setTxHash(hash);
+            return { success: true, txHash: hash };
+        } catch (err: unknown) {
+            const errorMessage = err instanceof Error ? err.message : "送金に失敗しました";
+            setError(errorMessage);
+            return { success: false, error: errorMessage };
+        } finally {
+            setIsPending(false);
+        }
+    }, [evmAddress, eoaAddress, signEvmTransaction]);
+
+    return {
+        send,
+        isPending,
+        txHash,
         error,
     };
 }

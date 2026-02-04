@@ -1,24 +1,24 @@
 {
-    "name": "JPYC PAY",
-    "short_name": "JPYC PAY",
-    "description": "QRコード決済アプリ - JPYCで支払い",
+    "name": "GhstPay",
+    "short_name": "GhstPay",
+    "description": "Kaspa L2ネイティブ決済アプリ",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#FFFFFF",
-    "theme_color": "#0033FF",
+    "background_color": "#F5F6FA",
+    "theme_color": "#F5F6FA",
     "orientation": "portrait",
     "icons": [
         {
-            "src": "/icons/icon-192.svg",
-            "sizes": "192x192",
+            "src": "/icons/ghostpay2.svg",
+            "sizes": "any",
             "type": "image/svg+xml",
             "purpose": "any"
         },
         {
-            "src": "/icons/icon-512.svg",
-            "sizes": "512x512",
+            "src": "/icons/ghostpay2.svg",
+            "sizes": "any",
             "type": "image/svg+xml",
-            "purpose": "any"
+            "purpose": "maskable"
         }
     ]
 }

@@ -1,6 +1,5 @@
-import { createPublicClient, http, Chain } from "viem";
-import { sepolia, mainnet, polygon } from "viem/chains";
-import { ROUTER_ADDRESSES, RPC_URLS, CHAIN_IDS } from "./constants";
+import { createPublicClient, http, Chain, defineChain } from "viem";
+import { ROUTER_ADDRESSES, RPC_URLS, CHAIN_IDS, NATIVE_TOKEN_DECIMALS } from "./constants";
 import { ROUTER_ABI } from "./abi";
 
 // Event types
@@ -29,27 +28,47 @@ export interface RefundEvent {
 type PaymentCallback = (event: PaymentEvent) => void;
 type RefundCallback = (event: RefundEvent) => void;
 
+const kasplex = defineChain({
+    id: CHAIN_IDS.KASPLEX,
+    name: "Kasplex zkEVM Testnet",
+    nativeCurrency: { name: "Kaspa", symbol: "KAS", decimals: NATIVE_TOKEN_DECIMALS },
+    rpcUrls: {
+        default: { http: [RPC_URLS[CHAIN_IDS.KASPLEX]] },
+    },
+    blockExplorers: {
+        default: { name: "Kasplex Explorer", url: "https://explorer.testnet.kasplextest.xyz" },
+    },
+    testnet: true,
+});
+
+const igra = defineChain({
+    id: CHAIN_IDS.IGRA,
+    name: "Igra Caravel",
+    nativeCurrency: { name: "Kaspa", symbol: "KAS", decimals: NATIVE_TOKEN_DECIMALS },
+    rpcUrls: {
+        default: { http: [RPC_URLS[CHAIN_IDS.IGRA]] },
+    },
+    blockExplorers: {
+        default: { name: "Igra Explorer", url: "https://explorer.caravel.igralabs.com" },
+    },
+    testnet: true,
+});
+
 // Get chain config by chainId
 function getChainConfig(chainId: number): { chain: Chain; rpcUrl: string; routerAddress: `0x${string}` } {
     switch (chainId) {
-        case CHAIN_IDS.ETHEREUM:
+        case CHAIN_IDS.KASPLEX:
             return {
-                chain: mainnet,
-                rpcUrl: RPC_URLS[CHAIN_IDS.ETHEREUM] || mainnet.rpcUrls.default.http[0],
-                routerAddress: (ROUTER_ADDRESSES[CHAIN_IDS.ETHEREUM] || ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA]) as `0x${string}`,
+                chain: kasplex,
+                rpcUrl: RPC_URLS[CHAIN_IDS.KASPLEX],
+                routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.KASPLEX] as `0x${string}`,
             };
-        case CHAIN_IDS.POLYGON:
-            return {
-                chain: polygon,
-                rpcUrl: RPC_URLS[CHAIN_IDS.POLYGON] || polygon.rpcUrls.default.http[0],
-                routerAddress: (ROUTER_ADDRESSES[CHAIN_IDS.POLYGON] || ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA]) as `0x${string}`,
-            };
-        case CHAIN_IDS.SEPOLIA:
+        case CHAIN_IDS.IGRA:
         default:
             return {
-                chain: sepolia,
-                rpcUrl: RPC_URLS[CHAIN_IDS.SEPOLIA],
-                routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.SEPOLIA] as `0x${string}`,
+                chain: igra,
+                rpcUrl: RPC_URLS[CHAIN_IDS.IGRA],
+                routerAddress: ROUTER_ADDRESSES[CHAIN_IDS.IGRA] as `0x${string}`,
             };
     }
 }
@@ -64,7 +83,7 @@ export class EventListener {
     private unwatchPayment: (() => void) | null = null;
     private unwatchRefund: (() => void) | null = null;
 
-    constructor(chainId: number = CHAIN_IDS.SEPOLIA) {
+    constructor(chainId: number = CHAIN_IDS.KASPLEX) {
         this.chainId = chainId;
         const { chain, rpcUrl, routerAddress } = getChainConfig(chainId);
 
@@ -248,7 +267,7 @@ export class EventListener {
 // Instance cache by chainId
 const eventListeners = new Map<number, EventListener>();
 
-export function getEventListener(chainId: number = CHAIN_IDS.SEPOLIA): EventListener {
+export function getEventListener(chainId: number = CHAIN_IDS.KASPLEX): EventListener {
     if (!eventListeners.has(chainId)) {
         eventListeners.set(chainId, new EventListener(chainId));
     }

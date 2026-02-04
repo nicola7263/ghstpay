@@ -83,8 +83,8 @@ export default function NumPad({
                             h-16 rounded-xl text-2xl font-medium
                             transition-all active:scale-95
                             ${btn === "×"
-                                ? "bg-[#F5F7FA] text-[#6B7280]"
-                                : "bg-[#F5F7FA] text-[#1A1A2E] hover:bg-[#E5E7EB]"
+                                ? "bg-[#F1F3F8] text-[#98A2B3]"
+                                : "bg-[#F1F3F8] text-[#0F172A] hover:bg-white"
                             }
                         `}
                         onClick={() => {
@@ -119,7 +119,7 @@ export default function NumPad({
                     type="button"
                     onClick={onConfirm}
                     disabled={!value || value === "0"}
-                    className="w-full h-14 bg-[#0033FF] text-white rounded-xl text-lg font-semibold
+                    className="w-full h-14 bg-[#d8ff6a] text-[#0F172A] rounded-xl text-lg font-semibold
                              disabled:opacity-50 disabled:cursor-not-allowed
                              active:scale-[0.98] transition-all"
                 >

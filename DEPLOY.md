@@ -1,4 +1,4 @@
-# JPYC PAY デプロイガイド
+# GHST PAY デプロイガイド
 
 ## 📋 事前準備
 
@@ -13,7 +13,7 @@
 
 ### 1.1 新規プロジェクト作成
 1. Supabaseダッシュボードで「New Project」をクリック
-2. プロジェクト名: `jpyc-pay` (任意)
+2. プロジェクト名: `ghst-pay` (任意)
 3. Database Password: 強力なパスワードを設定
 4. Region: `Northeast Asia (Tokyo)` を推奨
 
@@ -39,7 +39,7 @@
 ### 2.1 プロジェクト作成
 1. https://portal.cdp.coinbase.com にログイン
 2. 「Create Project」をクリック
-3. プロジェクト名: `JPYC PAY` (任意)
+3. プロジェクト名: `GHST PAY` (任意)
 
 ### 2.2 Project IDを取得
 1. プロジェクト設定から「Project ID」をコピー
@@ -64,7 +64,7 @@
 
 ### 3.1 GitHubリポジトリ準備
 ```bash
-cd /Users/TAIKI/Desktop/jpyc
+cd /Users/TAIKI/Desktop/ghst
 git add .
 git commit -m "Deploy to Vercel"
 git push origin main  # または git push
@@ -84,7 +84,7 @@ git push origin main  # または git push
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `eyJhbGciOiJIUzI1NiIs...` |
 | `NEXT_PUBLIC_CDP_PROJECT_ID` | CDPのProject ID |
 | `CDP_WEBHOOK_SECRET` | Webhookのシークレット (任意) |
-| `CRON_SECRET` | 任意の文字列 (例: `jpyc-cron-abc123`) |
+| `CRON_SECRET` | 任意の文字列 (例: `ghst-cron-abc123`) |
 
 ### 3.4 デプロイ
 「Deploy」をクリック
@@ -92,7 +92,7 @@ git push origin main  # または git push
 ### 3.5 ドメイン確認
 デプロイ完了後、アサインされたURLをメモ:
 ```
-https://jpyc-pay-xxxxx.vercel.app
+https://ghst-pay-xxxxx.vercel.app
 ```
 
 ---
@@ -126,7 +126,7 @@ Vercelへのデプロイが完了したら:
 2. 作成したWebhookを編集
 3. URLを実際のVercel URLに更新:
    ```
-   https://jpyc-pay-xxxxx.vercel.app/api/webhook/cdp
+   https://ghst-pay-xxxxx.vercel.app/api/webhook/cdp
    ```
 
 ---
@@ -142,7 +142,7 @@ Vercelへのデプロイが完了したら:
 2. CDPでログイン
 3. マーチャント登録テスト
 4. 支払いQRコード生成テスト
-5. 支払い実行テスト (Sepolia JPYCが必要)
+5. 支払い実行テスト (Sepolia GHSTが必要)
 
 ---
 
@@ -173,7 +173,7 @@ Vercelダッシュボード → Logs でWebhookリクエストを確認
 ## 📁 ファイル構成
 
 ```
-jpyc/
+ghst/
 ├── src/
 │   ├── app/
 │   │   └── api/

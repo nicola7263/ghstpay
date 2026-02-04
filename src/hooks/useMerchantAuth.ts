@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { useEvmAddress, useSignEvmMessage, useEvmAccounts, useIsSignedIn } from "@coinbase/cdp-hooks";
+import { useSignEvmMessage, useEvmAccounts, useIsSignedIn } from "@coinbase/cdp-hooks";
 import Cookies from "js-cookie";
 
-const MERCHANT_SESSION_COOKIE = "jpyc_merchant_session";
+const MERCHANT_SESSION_COOKIE = "ghstpay_merchant_session";
+const LEGACY_MERCHANT_SESSION_COOKIE = "ghst_merchant_session";
 const SESSION_EXPIRY_DAYS = 1; // 24 hours
 
 export interface MerchantInfo {
@@ -23,7 +24,6 @@ export interface MerchantAuthState {
 }
 
 export function useMerchantAuth() {
-    const { evmAddress } = useEvmAddress(); // Primary address (Smart Account or EOA)
     const { evmAccounts } = useEvmAccounts(); // EOA accounts (needed for signing)
     const { signEvmMessage } = useSignEvmMessage();
     const { isSignedIn } = useIsSignedIn();
@@ -53,7 +53,17 @@ export function useMerchantAuth() {
             // Wait for accounts to finish loading
             if (isAccountsLoading) return;
 
-            const sessionToken = Cookies.get(MERCHANT_SESSION_COOKIE);
+            const legacyToken = Cookies.get(LEGACY_MERCHANT_SESSION_COOKIE);
+            const sessionToken = Cookies.get(MERCHANT_SESSION_COOKIE) || legacyToken;
+
+            if (legacyToken && !Cookies.get(MERCHANT_SESSION_COOKIE)) {
+                Cookies.set(MERCHANT_SESSION_COOKIE, legacyToken, {
+                    expires: SESSION_EXPIRY_DAYS,
+                    secure: process.env.NODE_ENV === "production",
+                    sameSite: "strict",
+                });
+                Cookies.remove(LEGACY_MERCHANT_SESSION_COOKIE);
+            }
 
             if (!sessionToken) {
                 setState(prev => ({ ...prev, isLoading: false }));
@@ -111,89 +121,93 @@ export function useMerchantAuth() {
 
         try {
             // Step 1: Request nonce from server (use EOA address for signing)
-            const nonceRes = await fetch(`/api/merchant-auth?address=${eoaAddress}`);
-            const nonceData = await nonceRes.json();
+            const requestNonce = async () => {
+                const nonceRes = await fetch(`/api/merchant-auth?address=${eoaAddress}`);
+                const nonceData = await nonceRes.json();
 
-            if (!nonceRes.ok) {
-                setState(prev => ({
-                    ...prev,
-                    isLoading: false,
-                    error: nonceData.error || "認証リクエストに失敗しました"
-                }));
-                return false;
-            }
+                if (!nonceRes.ok) {
+                    throw new Error(nonceData.error || "認証リクエストに失敗しました");
+                }
 
-            const { nonce, message } = nonceData;
+                if (!nonceData.message) {
+                    throw new Error("署名メッセージの取得に失敗しました");
+                }
 
-            if (!message) {
-                setState(prev => ({
-                    ...prev,
-                    isLoading: false,
-                    error: "署名メッセージの取得に失敗しました"
-                }));
-                return false;
-            }
+                return nonceData as { nonce: string; message: string };
+            };
 
-            // Step 2: Sign the message
-            setIsSigning(true);
-            let signature: string;
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+                const { nonce, message } = await requestNonce();
 
-            try {
-                const result = await signEvmMessage({
-                    evmAccount: eoaAddress as `0x${string}`,
-                    message,
+                setIsSigning(true);
+                let signature: string;
+
+                try {
+                    const result = await signEvmMessage({
+                        evmAccount: eoaAddress as `0x${string}`,
+                        message,
+                    });
+
+                    if (!result?.signature) {
+                        setState(prev => ({ ...prev, isLoading: false, error: "署名がキャンセルされました" }));
+                        return false;
+                    }
+                    signature = result.signature;
+                } catch (err) {
+                    console.error("Sign error:", err);
+                    setState(prev => ({ ...prev, isLoading: false, error: "署名に失敗しました。もう一度お試しください。" }));
+                    return false;
+                } finally {
+                    setIsSigning(false);
+                }
+
+                const verifyRes = await fetch("/api/merchant-auth", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        address: eoaAddress,
+                        nonce,
+                        signature,
+                    }),
                 });
 
-                if (!result?.signature) {
-                    setState(prev => ({ ...prev, isLoading: false, error: "署名がキャンセルされました" }));
-                    return false;
+                const verifyData = await verifyRes.json();
+
+                if (verifyRes.ok) {
+                    Cookies.set(MERCHANT_SESSION_COOKIE, verifyData.sessionToken, {
+                        expires: SESSION_EXPIRY_DAYS,
+                        secure: process.env.NODE_ENV === "production",
+                        sameSite: "strict",
+                    });
+
+                    setState({
+                        isAuthenticated: true,
+                        isLoading: false,
+                        merchant: verifyData.merchant,
+                        error: null,
+                    });
+
+                    return true;
                 }
-                signature = result.signature;
-            } catch (err) {
-                console.error("Sign error:", err);
-                setState(prev => ({ ...prev, isLoading: false, error: "署名に失敗しました。もう一度お試しください。" }));
-                return false;
-            } finally {
-                setIsSigning(false);
-            }
 
-            // Step 3: Verify signature and create session
-            const verifyRes = await fetch("/api/merchant-auth", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    address: eoaAddress,  // Use EOA address (same as signing)
-                    nonce,
-                    signature,
-                }),
-            });
+                if (verifyRes.status === 401 && verifyData?.error?.includes("Invalid or expired nonce") && attempt === 0) {
+                    continue;
+                }
 
-            const verifyData = await verifyRes.json();
-
-            if (!verifyRes.ok) {
                 setState(prev => ({
                     ...prev,
                     isLoading: false,
-                    error: verifyData.error || "認証に失敗しました"
+                    error: verifyData.error || "認証に失敗しました",
                 }));
                 return false;
             }
 
-            // Store session token in cookie
-            Cookies.set(MERCHANT_SESSION_COOKIE, verifyData.sessionToken, {
-                expires: SESSION_EXPIRY_DAYS,
-                secure: process.env.NODE_ENV === "production",
-                sameSite: "strict",
-            });
-
-            setState({
-                isAuthenticated: true,
+            setState(prev => ({
+                ...prev,
                 isLoading: false,
-                merchant: verifyData.merchant,
-                error: null,
-            });
-
-            return true;
+                error: "認証に失敗しました",
+            }));
+            return false;
         } catch (err) {
             console.error("Authentication error:", err);
             setState(prev => ({
@@ -203,7 +217,7 @@ export function useMerchantAuth() {
             }));
             return false;
         }
-    }, [evmAddress, eoaAddress, signEvmMessage, isSignedIn]);
+    }, [eoaAddress, signEvmMessage, isSignedIn]);
 
     // Logout
     const logout = useCallback(async () => {
@@ -220,6 +234,7 @@ export function useMerchantAuth() {
         }
 
         Cookies.remove(MERCHANT_SESSION_COOKIE);
+        Cookies.remove(LEGACY_MERCHANT_SESSION_COOKIE);
 
         setState({
             isAuthenticated: false,
@@ -231,7 +246,7 @@ export function useMerchantAuth() {
 
     // Get current session token
     const getSessionToken = useCallback((): string | null => {
-        return Cookies.get(MERCHANT_SESSION_COOKIE) || null;
+        return Cookies.get(MERCHANT_SESSION_COOKIE) || Cookies.get(LEGACY_MERCHANT_SESSION_COOKIE) || null;
     }, []);
 
     return {

@@ -5,8 +5,8 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEvmAddress } from "@coinbase/cdp-hooks";
 import { usePayment, ChainOption } from "@/hooks/usePayment";
-import { formatJPYC } from "@/lib/onchain";
-import { CHAIN_NAMES } from "@/lib/constants";
+import { formatKAS } from "@/lib/onchain";
+import { CHAIN_NAMES, NATIVE_TOKEN_SYMBOL } from "@/lib/constants";
 import { subscribeToPaymentRequest, unsubscribe, PaymentRequestRow } from "@/lib/supabase";
 import { RealtimeChannel } from "@supabase/supabase-js";
 
@@ -126,7 +126,7 @@ function PayContent() {
         const chains = await checkBalances(totalAmount.toString());
 
         if (chains.length === 0) {
-            setError("支払いに必要なJPYC残高がありません");
+            setError("支払いに必要なKAS残高がありません");
             setStep("error");
         } else if (autoSelectChain) {
             // Auto-select: hide chain complexity from user
@@ -135,7 +135,7 @@ function PayContent() {
                 setSelectedChainId(bestChain);
                 setStep("confirm");
             } else {
-                setError("支払いに必要なJPYC残高がありません");
+                setError("支払いに必要なKAS残高がありません");
                 setStep("error");
             }
         } else if (chains.length === 1) {
@@ -152,6 +152,33 @@ function PayContent() {
     const handleChainSelect = (chainId: number) => {
         setSelectedChainId(chainId);
         setStep("confirm");
+    };
+
+    const pollPaymentStatus = async (reqId: string, attempts = 8) => {
+        for (let i = 0; i < attempts; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 2500));
+
+            try {
+                const statusRes = await fetch(`/api/payment-request?id=${reqId}&verify=true`);
+                const statusData = await statusRes.json();
+
+                if (statusData.status === "completed") {
+                    setStep("complete");
+                    return;
+                }
+
+                if (["failed", "expired", "mismatch", "refunded"].includes(statusData.status)) {
+                    setError("支払いが完了しませんでした。履歴でご確認ください。");
+                    setStep("error");
+                    return;
+                }
+            } catch (err) {
+                console.error("Payment status check failed:", err);
+            }
+        }
+
+        setError("支払いの確認に時間がかかっています。履歴でご確認ください。");
+        setStep("error");
     };
 
     const handlePay = async () => {
@@ -195,33 +222,42 @@ function PayContent() {
             selectedChainId || undefined // Let hook auto-select if not specified
         );
 
-        if (result.success && result.userOpHash) {
-            // Update payment request with userOpHash and chainId
-            await fetch("/api/payment-request", {
+        if (result.success && result.txHash) {
+            const patchRes = await fetch("/api/payment-request", {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     requestId: paymentRequest.requestId,
                     walletAddress: evmAddress,
-                    userOpHash: result.userOpHash,
+                    txHash: result.txHash,
                     chainId: result.chainId || selectedChainId,
                 }),
             });
 
-            // Update local state with selected chain
+            const patchData = await patchRes.json();
+
+            if (!patchRes.ok) {
+                setError(patchData.error || "支払い確認に失敗しました");
+                setStep("error");
+                return;
+            }
+
             if (result.chainId) {
                 setSelectedChainId(result.chainId);
             }
 
-            // Wait for on-chain confirmation via realtime or polling
-            // For now, show as processing (realtime will update to complete)
-            // Note: In production, you'd poll or use webhooks for confirmation
-
-            // Optimistically show complete after a delay
-            // Realtime subscription will update if status changes
-            setTimeout(() => {
+            if (patchData.status === "completed") {
                 setStep("complete");
-            }, 3000);
+                return;
+            }
+
+            if (["failed", "expired", "mismatch", "refunded"].includes(patchData.status)) {
+                setError("支払いが完了しませんでした。履歴でご確認ください。");
+                setStep("error");
+                return;
+            }
+
+            await pollPaymentStatus(paymentRequest.requestId);
         } else {
             setError(result.error || "支払いに失敗しました");
             setStep("error");
@@ -231,8 +267,8 @@ function PayContent() {
     // Loading state
     if (step === "loading" || isLoading || isLoadingBalances) {
         return (
-            <div className="min-h-screen bg-white flex flex-col items-center justify-center">
-                <div className="animate-spin w-8 h-8 border-4 border-[#0033FF] border-t-transparent rounded-full mb-4" />
+            <div className="min-h-screen bg-[#F5F6FA] flex flex-col items-center justify-center">
+                <div className="animate-spin w-8 h-8 border-4 border-[#0F172A] border-t-transparent rounded-full mb-4" />
                 <p className="text-[#6B7280]">
                     {isLoadingBalances ? "残高を確認中..." : "読み込み中..."}
                 </p>
@@ -243,15 +279,15 @@ function PayContent() {
     // Error state
     if (step === "error") {
         return (
-            <div className="min-h-screen bg-white flex flex-col items-center justify-center px-6">
-                <div className="w-16 h-16 bg-[#EF4444] rounded-full flex items-center justify-center mb-4">
+            <div className="min-h-screen bg-[#F5F6FA] flex flex-col items-center justify-center px-6">
+                <div className="w-16 h-16 bg-[#F04438] rounded-full flex items-center justify-center mb-4">
                     <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                     </svg>
                 </div>
-                <p className="text-lg font-medium text-[#1A1A2E] mb-2">エラー</p>
+                <p className="text-lg font-medium text-[#0F172A] mb-2">エラー</p>
                 <p className="text-[#6B7280] text-center mb-6">{error || paymentError}</p>
-                <Link href="/" className="text-[#0033FF] font-medium">
+                <Link href="/" className="ghst-link">
                     ホームに戻る
                 </Link>
             </div>
@@ -261,19 +297,19 @@ function PayContent() {
     // Complete state
     if (step === "complete") {
         return (
-            <div className="min-h-screen bg-white flex flex-col items-center justify-center px-6">
-                <div className="w-20 h-20 bg-[#10B981] rounded-full flex items-center justify-center mb-6">
+            <div className="min-h-screen bg-[#F5F6FA] flex flex-col items-center justify-center px-6">
+                <div className="w-20 h-20 bg-[#12B76A] rounded-full flex items-center justify-center mb-6">
                     <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                     </svg>
                 </div>
-                <p className="text-2xl font-bold text-[#1A1A2E] mb-2">支払い完了</p>
+                <p className="text-2xl font-bold text-[#0F172A] mb-2">支払い完了</p>
                 <p className="text-[#6B7280] mb-8">
-                    ¥{paymentRequest ? formatJPYC(BigInt(paymentRequest.amount)) : "0"} JPYC
+                    {paymentRequest ? formatKAS(BigInt(paymentRequest.amount)) : "0"} {NATIVE_TOKEN_SYMBOL}
                 </p>
                 <Link
                     href="/"
-                    className="px-8 py-3 bg-[#0033FF] text-white rounded-xl font-medium"
+                    className="px-8 py-3 ghst-btn-primary"
                 >
                     ホームに戻る
                 </Link>
@@ -284,14 +320,14 @@ function PayContent() {
     // Chain selection state (only shown if autoSelectChain is false)
     if (step === "select_chain") {
         return (
-            <div className="min-h-screen bg-white flex flex-col">
-                <header className="flex items-center justify-between px-4 py-4 border-b border-[#F5F7FA]">
+            <div className="min-h-screen bg-[#F5F6FA] flex flex-col">
+                <header className="flex items-center justify-between px-4 py-4 border-b border-[#E6E8F0]">
                     <Link href="/" className="p-2 -ml-2">
-                        <svg className="w-6 h-6 text-[#1A1A2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-6 h-6 text-[#0F172A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                         </svg>
                     </Link>
-                    <h1 className="text-lg font-bold text-[#1A1A2E]">チェーン選択</h1>
+                    <h1 className="text-lg font-semibold text-[#0F172A]">チェーン選択</h1>
                     <div className="w-10" />
                 </header>
 
@@ -305,23 +341,23 @@ function PayContent() {
                             <button
                                 key={chain.chainId}
                                 onClick={() => handleChainSelect(chain.chainId)}
-                                className="w-full p-4 bg-[#F5F7FA] rounded-xl flex items-center justify-between
-                           hover:bg-[#E5E7EB] active:scale-[0.98] transition-all"
+                                className="w-full p-4 ghst-card flex items-center justify-between
+                           hover:bg-[#F1F3F8] active:scale-[0.98] transition-all"
                             >
                                 <div className="flex items-center gap-3">
-                                    <div className="w-10 h-10 bg-[#0033FF] rounded-full flex items-center justify-center">
+                                    <div className="w-10 h-10 bg-[#0F172A] rounded-full flex items-center justify-center">
                                         <span className="text-white font-bold text-sm">
                                             {chain.chainName.slice(0, 1)}
                                         </span>
                                     </div>
                                     <div className="text-left">
-                                        <p className="font-medium text-[#1A1A2E]">{chain.chainName}</p>
+                                        <p className="font-medium text-[#0F172A]">{chain.chainName}</p>
                                         <p className="text-sm text-[#6B7280]">
-                                            残高: {formatJPYC(chain.balance)} JPYC
+                                            残高: {formatKAS(chain.balance)} {NATIVE_TOKEN_SYMBOL}
                                         </p>
                                     </div>
                                 </div>
-                                <svg className="w-5 h-5 text-[#6B7280]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <svg className="w-5 h-5 text-[#98A2B3]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                                 </svg>
                             </button>
@@ -334,61 +370,57 @@ function PayContent() {
 
     // Confirm / Processing state
     return (
-        <div className="min-h-screen bg-white flex flex-col">
-            <header className="flex items-center justify-between px-4 py-4 border-b border-[#F5F7FA]">
+        <div className="min-h-screen bg-[#F5F6FA] flex flex-col">
+            <header className="flex items-center justify-between px-4 py-4 border-b border-[#E6E8F0]">
                 <Link href="/" className="p-2 -ml-2">
-                    <svg className="w-6 h-6 text-[#1A1A2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-6 h-6 text-[#0F172A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                     </svg>
                 </Link>
-                <h1 className="text-lg font-bold text-[#1A1A2E]">支払い確認</h1>
+                <h1 className="text-lg font-semibold text-[#0F172A]">支払い確認</h1>
                 <div className="w-10" />
             </header>
 
             <div className="flex-1 flex flex-col items-center justify-center px-6">
-                {/* Merchant Info */}
                 <div className="flex items-center gap-3 mb-4">
                     <span className="text-4xl">{paymentRequest?.merchantIcon || "🏪"}</span>
-                    <span className="text-xl font-medium text-[#1A1A2E]">
+                    <span className="text-xl font-medium text-[#0F172A]">
                         {paymentRequest?.merchantName}
                     </span>
                 </div>
 
-                {/* Amount */}
-                <p className="text-5xl font-bold text-[#1A1A2E] mb-2">
-                    ¥{paymentRequest ? formatJPYC(BigInt(paymentRequest.amount)) : "0"}
+                <p className="text-5xl font-semibold text-[#0F172A] mb-2">
+                    {paymentRequest ? formatKAS(BigInt(paymentRequest.amount)) : "0"}
                 </p>
-                <p className="text-sm text-[#6B7280] mb-8">JPYC</p>
+                <p className="text-sm text-[#98A2B3] mb-8">{NATIVE_TOKEN_SYMBOL}</p>
 
-                {/* Fee info */}
-                <div className="w-full max-w-sm bg-[#F5F7FA] rounded-xl p-4 mb-8">
+                <div className="w-full max-w-sm ghst-card p-4 mb-8">
                     <div className="flex justify-between text-sm mb-2">
-                        <span className="text-[#6B7280]">支払い額</span>
-                        <span className="text-[#1A1A2E]">
-                            ¥{paymentRequest ? formatJPYC(BigInt(paymentRequest.amount)) : "0"} JPYC
+                        <span className="text-[#98A2B3]">支払い額</span>
+                        <span className="text-[#0F172A]">
+                            {paymentRequest ? formatKAS(BigInt(paymentRequest.amount)) : "0"} {NATIVE_TOKEN_SYMBOL}
                         </span>
                     </div>
                     <div className="flex justify-between text-sm">
-                        <span className="text-[#6B7280]">手数料</span>
-                        <span className="text-[#1A1A2E]">
-                            ¥{paymentRequest ? formatJPYC(BigInt(paymentRequest.fee)) : "0"} JPYC
+                        <span className="text-[#98A2B3]">手数料</span>
+                        <span className="text-[#0F172A]">
+                            {paymentRequest ? formatKAS(BigInt(paymentRequest.fee)) : "0"} {NATIVE_TOKEN_SYMBOL}
                         </span>
                     </div>
                 </div>
             </div>
 
-            {/* Pay Button */}
             <div className="px-6 pb-8">
                 <button
                     onClick={handlePay}
                     disabled={isPending || step === "processing"}
-                    className="w-full py-4 bg-[#0033FF] text-white rounded-xl font-semibold text-lg
+                    className="w-full py-4 ghst-btn-primary
                      disabled:opacity-50 disabled:cursor-not-allowed
                      active:scale-[0.98] transition-all"
                 >
                     {isPending || step === "processing" ? (
                         <span className="flex items-center justify-center gap-2">
-                            <div className="animate-spin w-5 h-5 border-2 border-white border-t-transparent rounded-full" />
+                            <div className="animate-spin w-5 h-5 border-2 border-[#0F172A] border-t-transparent rounded-full" />
                             処理中...
                         </span>
                     ) : (
@@ -404,8 +436,8 @@ export default function PayPage() {
     return (
         <Suspense
             fallback={
-                <div className="min-h-screen bg-white flex items-center justify-center">
-                    <div className="animate-spin w-8 h-8 border-4 border-[#0033FF] border-t-transparent rounded-full" />
+                <div className="min-h-screen bg-[#F5F6FA] flex items-center justify-center">
+                    <div className="animate-spin w-8 h-8 border-4 border-[#0F172A] border-t-transparent rounded-full" />
                 </div>
             }
         >

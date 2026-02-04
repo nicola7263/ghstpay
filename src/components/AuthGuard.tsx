@@ -28,8 +28,8 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
     if (!isInitialized) {
         return (
-            <div className="min-h-screen bg-white flex items-center justify-center">
-                <div className="animate-spin w-10 h-10 border-4 border-[#0033FF] border-t-transparent rounded-full shadow-lg" />
+            <div className="min-h-screen bg-[#F5F6FA] flex items-center justify-center">
+                <div className="animate-spin w-10 h-10 border-4 border-[#0F172A] border-t-transparent rounded-full shadow-lg" />
             </div>
         );
     }
@@ -51,28 +51,28 @@ export function AuthGuard({ children }: AuthGuardProps) {
     };
 
     return (
-        <div className="fixed inset-0 z-[100] bg-white flex flex-col items-center justify-center px-8">
-            <div className="max-w-md w-full text-center">
+        <div className="fixed inset-0 z-[100] bg-[#F5F6FA] flex flex-col items-center justify-center px-6">
+            <div className="max-w-md w-full text-center ghst-card px-8 py-10">
                 {/* App Brand */}
-                <div className="flex flex-col items-center mb-10">
-                    <div className="w-20 h-20 bg-[#0033FF] rounded-[24px] flex items-center justify-center shadow-xl shadow-blue-200 mb-6">
-                        <span className="text-white text-5xl font-bold">¥</span>
+                <div className="flex flex-col items-center mb-8">
+                    <div className="w-16 h-16 bg-[#0F172A] rounded-2xl flex items-center justify-center mb-5">
+                        <img src="/icons/ghostpay2.svg" alt="GhstPay" className="w-9 h-9" />
                     </div>
-                    <h1 className="text-3xl font-bold text-[#1A1A2E] mb-2">JPYC PAY</h1>
-                    <p className="text-[#6B7280]">
-                        次世代のQRコード決済体験を。<br />
+                    <h1 className="text-2xl font-bold text-[#0F172A] mb-2">GhstPay</h1>
+                    <p className="text-[#6B7280] text-sm">
+                        Kaspa L2で軽快に決済。<br />
                         続けるにはサインインが必要です。
                     </p>
                 </div>
 
                 {/* Login Buttons */}
-                <div className="space-y-4 w-full">
+                <div className="space-y-3 w-full">
                     <button
                         onClick={() => handleLogin("google")}
                         disabled={isLoading}
-                        className="w-full py-4 bg-white border-2 border-[#E5E7EB] rounded-2xl font-semibold text-lg
+                        className="w-full py-3 bg-white border border-[#E6E8F0] rounded-xl font-semibold text-sm
                                  flex items-center justify-center gap-3
-                                 hover:bg-[#F5F7FA] active:scale-[0.98] transition-all
+                                 hover:bg-[#F1F3F8] active:scale-[0.98] transition-all
                                  disabled:opacity-50"
                     >
                         <svg className="w-6 h-6" viewBox="0 0 24 24">
@@ -87,9 +87,9 @@ export function AuthGuard({ children }: AuthGuardProps) {
                     <button
                         onClick={() => handleLogin("apple")}
                         disabled={isLoading}
-                        className="w-full py-4 bg-[#1A1A2E] text-white rounded-2xl font-semibold text-lg
+                        className="w-full py-3 bg-[#0F172A] text-white rounded-xl font-semibold text-sm
                                  flex items-center justify-center gap-3
-                                 hover:bg-black active:scale-[0.98] transition-all
+                                 hover:bg-[#111827] active:scale-[0.98] transition-all
                                  disabled:opacity-50"
                     >
                         <svg className="w-6 h-6" viewBox="0 0 24 24" fill="white">
@@ -99,7 +99,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
                     </button>
                 </div>
 
-                <p className="mt-10 text-xs text-[#6B7280]">
+                <p className="mt-8 text-[11px] text-[#98A2B3]">
                     続行することで、利用規約およびプライバシーポリシーに同意したことになります。
                 </p>
             </div>

@@ -1,5 +1,5 @@
 -- ============================================
--- JPYC PAY - Supabase pg_cron セットアップ
+-- GHST PAY - Supabase pg_cron セットアップ
 -- ============================================
 -- このSQLは supabase-init.sql を実行した後に実行してください
 -- Vercelへのデプロイ完了後に設定してください
@@ -18,7 +18,7 @@ CREATE EXTENSION IF NOT EXISTS pg_net;
 -- 以下の値を実際の値に置き換えてから実行してください！
 
 -- Vercel URL (デプロイ後のURL)
--- 例: https://jpyc-pay-abc123.vercel.app
+-- 例: https://ghst-pay-abc123.vercel.app
 SELECT vault.create_secret(
     'https://YOUR-APP.vercel.app',  -- ← ここを変更！
     'vercel_url'

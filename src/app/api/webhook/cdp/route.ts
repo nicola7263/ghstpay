@@ -54,14 +54,10 @@ function verifySignature(payload: string, signature: string, timestamp: string):
 // Map network name to chainId
 function networkToChainId(network: string): number {
     const networkMap: Record<string, number> = {
-        "base": 8453,
-        "base-sepolia": 84532,
-        "ethereum": CHAIN_IDS.ETHEREUM,
-        "ethereum-sepolia": CHAIN_IDS.SEPOLIA,
-        "polygon": CHAIN_IDS.POLYGON,
-        "sepolia": CHAIN_IDS.SEPOLIA,
+        "kasplex": CHAIN_IDS.KASPLEX,
+        "igra": CHAIN_IDS.IGRA,
     };
-    return networkMap[network.toLowerCase()] || CHAIN_IDS.SEPOLIA;
+    return networkMap[network.toLowerCase()] || CHAIN_IDS.KASPLEX;
 }
 
 // POST: Receive webhook from Coinbase CDP
@@ -121,7 +117,7 @@ async function handleSmartContractEvent(payload: WebhookPayload) {
     }
 
     const { eventName, args, transactionHash, network } = data;
-    const chainId = network ? networkToChainId(network) : CHAIN_IDS.SEPOLIA;
+    const chainId = network ? networkToChainId(network) : CHAIN_IDS.KASPLEX;
 
     console.log(`Processing ${eventName} event for payment ${args.paymentId}`);
 

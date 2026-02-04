@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CDPProvider } from "@/components/CDPProvider";
 import { AuthGuard } from "@/components/AuthGuard";
+import { APP_NAME, APP_TAGLINE } from "@/lib/constants";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -15,13 +16,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "JPYC PAY",
-  description: "QRコード決済アプリ - JPYCで支払い",
+  title: APP_NAME,
+  description: `${APP_NAME} - ${APP_TAGLINE}`,
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "JPYC PAY",
+    title: APP_NAME,
   },
 };
 
@@ -30,7 +31,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#0033FF",
+  themeColor: "#F5F6FA",
   viewportFit: "cover",
 };
 
@@ -42,7 +43,7 @@ export default function RootLayout({
   return (
     <html lang="ja">
       <head>
-        <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
+        <link rel="apple-touch-icon" href="/icons/ghostpay2.svg" />
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}

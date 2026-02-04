@@ -7,8 +7,8 @@ import {
     validatePaymentToken,
     claimPaymentToken,
 } from "@/lib/supabase";
-import { getPaymentOnChain } from "@/lib/onchain";
-import { JPYC_ADDRESS, FEE_CONFIG, QR_EXPIRY_MS } from "@/lib/constants";
+import { getPaymentOnChain, getPaymentRequestOnChain } from "@/lib/onchain";
+import { NATIVE_TOKEN_ADDRESS, FEE_CONFIG, QR_EXPIRY_MS } from "@/lib/constants";
 import crypto from "crypto";
 
 // Generate paymentId from requestId
@@ -16,7 +16,7 @@ function generatePaymentId(requestId: string): string {
     return keccak256(encodePacked(["string"], [requestId]));
 }
 
-// Calculate fee (0.2%, max 1000 JPYC)
+// Calculate fee (0.2%, max 1000 KAS)
 function calculateFee(amount: bigint): bigint {
     const fee = (amount * BigInt(FEE_CONFIG.RATE_BPS)) / BigInt(10000);
     return fee > FEE_CONFIG.MAX_FEE ? FEE_CONFIG.MAX_FEE : fee;
@@ -26,7 +26,16 @@ function calculateFee(amount: bigint): bigint {
 export async function POST(request: NextRequest) {
     try {
         const body = await request.json();
-        const { chainId, merchant, merchantName, merchantIcon, amount } = body;
+        const {
+            chainId,
+            merchant,
+            merchantName,
+            merchantIcon,
+            amount,
+            requestId: incomingRequestId,
+            paymentId: incomingPaymentId,
+            expiresAt: incomingExpiresAt,
+        } = body;
 
         // Validation
         if (!chainId || !merchant || !merchantName || !amount) {
@@ -48,11 +57,46 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        // Generate IDs
-        const requestId = `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-        const paymentId = generatePaymentId(requestId);
-        const fee = calculateFee(amountBigInt);
-        const expiresAt = new Date(Date.now() + QR_EXPIRY_MS);
+        // Generate IDs (or accept from on-chain issuance)
+        const requestId = incomingRequestId || `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const paymentId = incomingPaymentId || generatePaymentId(requestId);
+
+        let fee = calculateFee(amountBigInt);
+        let expiresAt = incomingExpiresAt ? new Date(incomingExpiresAt) : new Date(Date.now() + QR_EXPIRY_MS);
+
+        // If on-chain request exists, validate and use its fee/expiry
+        if (incomingPaymentId) {
+            const onChainRequest = await getPaymentRequestOnChain(paymentId, chainId);
+
+            if (!onChainRequest?.exists) {
+                return NextResponse.json(
+                    { error: "On-chain payment request not found" },
+                    { status: 400 }
+                );
+            }
+
+            if (onChainRequest.merchant?.toLowerCase() !== merchant.toLowerCase()) {
+                return NextResponse.json(
+                    { error: "On-chain merchant mismatch" },
+                    { status: 400 }
+                );
+            }
+
+            if (onChainRequest.amount && onChainRequest.amount !== amountBigInt) {
+                return NextResponse.json(
+                    { error: "On-chain amount mismatch" },
+                    { status: 400 }
+                );
+            }
+
+            if (onChainRequest.fee) {
+                fee = onChainRequest.fee;
+            }
+
+            if (onChainRequest.expiresAt) {
+                expiresAt = new Date(Number(onChainRequest.expiresAt) * 1000);
+            }
+        }
 
         // Generate one-time token (now stored in DB instead of memory)
         const token = crypto.randomBytes(32).toString("hex");
@@ -67,7 +111,7 @@ export async function POST(request: NextRequest) {
             merchant_icon: merchantIcon,
             amount: amount.toString(),
             fee: fee.toString(),
-            token: JPYC_ADDRESS,
+            token: NATIVE_TOKEN_ADDRESS,
             expires_at: expiresAt.toISOString(),
             status: "pending",
             payment_token: token, // Stored in DB now
@@ -153,7 +197,6 @@ export async function GET(request: NextRequest) {
             expiresAt,
             status: paymentRequest.status,
             txHash: paymentRequest.tx_hash,
-            userOpHash: paymentRequest.user_op_hash,
         });
     } catch (error) {
         console.error("Error fetching payment request:", error);
@@ -209,7 +252,7 @@ export async function PATCH(request: NextRequest) {
             });
         }
 
-        // Step 2: Submit userOpHash (payment in progress)
+        // Step 2: Submit userOpHash (legacy AA flow)
         if (walletAddress && userOpHash && !txHash) {
             // Verify this wallet was the one that claimed the token
             if (paymentRequest.payer_address?.toLowerCase() !== walletAddress.toLowerCase()) {
@@ -250,7 +293,7 @@ export async function PATCH(request: NextRequest) {
 
             // Optionally verify signature if provided
             if (walletSignature) {
-                const messageToSign = `Confirm JPYC payment:
+                const messageToSign = `Confirm GhstPay payment:
 Request ID: ${requestId}
 Transaction Hash: ${txHash}`;
 

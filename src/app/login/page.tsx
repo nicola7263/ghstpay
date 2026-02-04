@@ -6,7 +6,7 @@ import { useIsSignedIn, useSignOut, useEvmAddress, useIsInitialized, useSignInWi
 import Cookies from "js-cookie";
 
 // Session cookie configuration
-const SESSION_COOKIE_NAME = "jpyc_pay_session";
+const SESSION_COOKIE_NAME = "ghstpay_session";
 const SESSION_DURATION_DAYS = 7; // Coinbase limit: 7 days max
 
 function LoginContent() {
@@ -78,8 +78,8 @@ function LoginContent() {
     // Loading state
     if (!isInitialized) {
         return (
-            <div className="min-h-screen bg-white flex items-center justify-center">
-                <div className="animate-spin w-8 h-8 border-4 border-[#0033FF] border-t-transparent rounded-full" />
+            <div className="min-h-screen bg-[#F5F6FA] flex items-center justify-center">
+                <div className="animate-spin w-8 h-8 border-4 border-[#0F172A] border-t-transparent rounded-full" />
             </div>
         );
     }
@@ -87,56 +87,69 @@ function LoginContent() {
     const isRegisterMode = mode === "register";
 
     return (
-        <div className="min-h-screen bg-white flex flex-col">
-            {/* Header */}
-            <div className="flex items-center px-4 py-4">
-                <button onClick={() => router.push("/onboarding")} className="p-2 -ml-2">
-                    <svg
-                        className="w-6 h-6 text-[#1A1A2E]"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                    >
-                        <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M15 19l-7-7 7-7"
-                        />
-                    </svg>
-                </button>
-            </div>
-
-            {/* Content */}
-            <div className="flex-1 flex flex-col px-6 pt-8">
-                {/* Title */}
-                <h1 className="text-3xl font-bold text-[#1A1A2E] mb-2">
-                    {isRegisterMode ? "新規登録" : "おかえりなさい"}
-                </h1>
-                <p className="text-[#6B7280] mb-12">
-                    {isRegisterMode
-                        ? "アカウントを作成してJPYC PAYを始めましょう"
-                        : "ログインしてJPYC PAYを続けましょう"}
-                </p>
-
-                {/* Error */}
-                {error && (
-                    <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl">
-                        <p className="text-sm text-red-600">{error}</p>
+        <div className="min-h-screen bg-[#F5F6FA]">
+            <div className="min-h-screen lg:grid lg:grid-cols-2">
+                <div className="hidden lg:flex items-center justify-center p-12">
+                    <div className="ghst-card-dark w-full max-w-md p-10">
+                        <div className="flex items-center gap-3">
+                            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center">
+                                <img src="/icons/ghostpay2.svg" alt="GhstPay" className="w-7 h-7" />
+                            </div>
+                            <div className="text-white text-lg font-semibold">GhstPay</div>
+                        </div>
+                        <p className="mt-6 text-white/70 text-sm leading-relaxed">
+                            Kaspa L2で軽快に決済。
+                            <br />
+                            シンプルで速い新しい支払い体験。
+                        </p>
+                        <div className="mt-8 flex gap-3">
+                            <div className="px-4 py-2 rounded-xl bg-white/10 text-white/70 text-xs">KAS Native</div>
+                            <div className="px-4 py-2 rounded-xl bg-white/10 text-white/70 text-xs">Kasplex / Igra</div>
+                        </div>
                     </div>
-                )}
+                </div>
 
-                {/* Social Login Buttons */}
-                <div className="space-y-4">
-                    {/* Google */}
-                    <button
-                        onClick={handleGoogleLogin}
-                        disabled={isLoading}
-                        className="w-full py-4 bg-white border-2 border-[#E5E7EB] rounded-xl font-medium
+                <div className="flex flex-col justify-center px-6 py-10">
+                    <div className="flex items-center mb-6 lg:hidden">
+                        <button onClick={() => router.push("/onboarding")} className="p-2 -ml-2">
+                            <svg className="w-6 h-6 text-[#0F172A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div className="ghst-card p-8">
+                        <div className="flex items-center gap-2 mb-6 lg:hidden">
+                            <div className="w-8 h-8 rounded-xl bg-[#0F172A] flex items-center justify-center">
+                                <img src="/icons/ghostpay2.svg" alt="GhstPay" className="w-5 h-5" />
+                            </div>
+                            <span className="text-sm font-semibold text-[#0F172A]">GhstPay</span>
+                        </div>
+
+                        <h1 className="text-2xl font-bold text-[#0F172A] mb-2">
+                            {isRegisterMode ? "新規登録" : "おかえりなさい"}
+                        </h1>
+                        <p className="text-[#6B7280] text-sm mb-8">
+                            {isRegisterMode
+                                ? "アカウントを作成してGhstPayを始めましょう"
+                                : "ログインしてGhstPayを続けましょう"}
+                        </p>
+
+                        {error && (
+                            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl">
+                                <p className="text-sm text-red-600">{error}</p>
+                            </div>
+                        )}
+
+                        <div className="space-y-3">
+                            <button
+                                onClick={handleGoogleLogin}
+                                disabled={isLoading}
+                                className="w-full py-3 bg-white border border-[#E6E8F0] rounded-xl font-medium
                        flex items-center justify-center gap-3
-                       hover:bg-[#F5F7FA] active:scale-[0.98] transition-all
+                       hover:bg-[#F1F3F8] active:scale-[0.98] transition-all
                        disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
+                            >
                         <svg className="w-5 h-5" viewBox="0 0 24 24">
                             <path
                                 fill="#4285F4"
@@ -155,7 +168,7 @@ function LoginContent() {
                                 d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                             />
                         </svg>
-                        <span className="text-[#1A1A2E]">
+                        <span className="text-[#0F172A]">
                             {isLoading ? "接続中..." : "Googleで続ける"}
                         </span>
                     </button>
@@ -164,9 +177,9 @@ function LoginContent() {
                     <button
                         onClick={handleAppleLogin}
                         disabled={isLoading}
-                        className="w-full py-4 bg-[#1A1A2E] text-white rounded-xl font-medium
+                        className="w-full py-3 bg-[#0F172A] text-white rounded-xl font-medium
                        flex items-center justify-center gap-3
-                       hover:bg-[#000] active:scale-[0.98] transition-all
+                       hover:bg-[#111827] active:scale-[0.98] transition-all
                        disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <svg className="w-5 h-5" viewBox="0 0 24 24" fill="white">
@@ -174,44 +187,44 @@ function LoginContent() {
                         </svg>
                         <span>{isLoading ? "接続中..." : "Appleで続ける"}</span>
                     </button>
-                </div>
+                        </div>
 
-                {/* Terms */}
-                <p className="mt-8 text-xs text-[#6B7280] text-center leading-relaxed">
-                    続行することで、
-                    <a href="#" className="text-[#0033FF]">
-                        利用規約
-                    </a>
-                    および
-                    <a href="#" className="text-[#0033FF]">
-                        プライバシーポリシー
-                    </a>
-                    に同意したことになります。
-                </p>
+                        <p className="mt-6 text-xs text-[#98A2B3] text-center leading-relaxed">
+                            続行することで、
+                            <a href="#" className="ghst-link">
+                                利用規約
+                            </a>
+                            および
+                            <a href="#" className="ghst-link">
+                                プライバシーポリシー
+                            </a>
+                            に同意したことになります。
+                        </p>
 
-                {/* Switch mode */}
-                <div className="mt-auto pb-8 text-center">
-                    {isRegisterMode ? (
-                        <p className="text-sm text-[#6B7280]">
-                            すでにアカウントをお持ちですか？
-                            <button
-                                onClick={() => router.push("/login?mode=login")}
-                                className="text-[#0033FF] font-medium ml-1"
-                            >
-                                ログイン
-                            </button>
-                        </p>
-                    ) : (
-                        <p className="text-sm text-[#6B7280]">
-                            アカウントをお持ちでないですか？
-                            <button
-                                onClick={() => router.push("/login?mode=register")}
-                                className="text-[#0033FF] font-medium ml-1"
-                            >
-                                新規登録
-                            </button>
-                        </p>
-                    )}
+                        <div className="mt-6 text-center">
+                            {isRegisterMode ? (
+                                <p className="text-sm text-[#6B7280]">
+                                    すでにアカウントをお持ちですか？
+                                    <button
+                                        onClick={() => router.push("/login?mode=login")}
+                                        className="ghst-link ml-1"
+                                    >
+                                        ログイン
+                                    </button>
+                                </p>
+                            ) : (
+                                <p className="text-sm text-[#6B7280]">
+                                    アカウントをお持ちでないですか？
+                                    <button
+                                        onClick={() => router.push("/login?mode=register")}
+                                        className="ghst-link ml-1"
+                                    >
+                                        新規登録
+                                    </button>
+                                </p>
+                            )}
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -222,8 +235,8 @@ export default function LoginPage() {
     return (
         <Suspense
             fallback={
-                <div className="min-h-screen bg-white flex items-center justify-center">
-                    <div className="animate-spin w-8 h-8 border-4 border-[#0033FF] border-t-transparent rounded-full" />
+                <div className="min-h-screen bg-[#F5F6FA] flex items-center justify-center">
+                    <div className="animate-spin w-8 h-8 border-4 border-[#0F172A] border-t-transparent rounded-full" />
                 </div>
             }
         >

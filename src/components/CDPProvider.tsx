@@ -14,7 +14,7 @@ export function CDPProvider({ children }: CDPProviderProps) {
     // Show error UI instead of throwing during build
     if (!CDP_PROJECT_ID) {
         console.error(
-            "[JPYC PAY] NEXT_PUBLIC_CDP_PROJECT_ID is required. " +
+            "[GhstPay] NEXT_PUBLIC_CDP_PROJECT_ID is required. " +
             "Get your project ID from https://portal.cdp.coinbase.com and add it to .env"
         );
 
@@ -43,7 +43,7 @@ export function CDPProvider({ children }: CDPProviderProps) {
                     // Create Smart Account on login for seamless UX
                     createOnLogin: "smart",
                 },
-                appName: "JPYC PAY",
+                appName: "GhstPay",
             }}
         >
             {children}

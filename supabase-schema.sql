@@ -1,4 +1,4 @@
--- Supabase SQL for JPYC PAY tables
+-- Supabase SQL for GHST PAY tables
 -- Run this in the Supabase SQL Editor
 
 -- ========================================

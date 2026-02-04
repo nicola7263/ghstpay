@@ -9,7 +9,7 @@ type OnboardingStep = 0 | 1 | 2;
 const slides = [
     {
         title: "QRコードで\nかんたん支払い",
-        description: "お店のQRコードをスキャンするだけ。\nJPYCでスムーズに決済できます。",
+        description: "お店のQRコードをスキャンするだけ。\nKASでスムーズに決済できます。",
         illustration: "payment",
     },
     {
@@ -43,12 +43,12 @@ export default function OnboardingPage() {
     const currentSlide = slides[step];
 
     return (
-        <div className="min-h-screen bg-gradient-to-b from-white to-[#F0F4FF] flex flex-col">
+        <div className="min-h-screen bg-gradient-to-b from-white to-[#F5F6FA] flex flex-col">
             {/* Skip Button */}
             <div className="flex justify-end px-6 py-4">
                 <button
                     onClick={handleSkip}
-                    className="text-sm text-[#6B7280] hover:text-[#1A1A2E]"
+                    className="text-sm text-[#6B7280] hover:text-[#0F172A]"
                 >
                     スキップ
                 </button>
@@ -63,7 +63,7 @@ export default function OnboardingPage() {
                         {currentSlide.illustration === "payment" && (
                             <div className="relative">
                                 {/* Shopping bags with QR */}
-                                <div className="w-40 h-48 bg-[#0033FF] rounded-2xl transform -rotate-6 shadow-lg flex items-center justify-center">
+                                <div className="w-40 h-48 bg-[#0F172A] rounded-2xl transform -rotate-6 shadow-lg flex items-center justify-center">
                                     <div className="w-24 h-24 bg-white rounded-xl flex items-center justify-center">
                                         <div className="w-16 h-16 grid grid-cols-3 gap-1">
                                             {[...Array(9)].map((_, i) => (
@@ -76,13 +76,13 @@ export default function OnboardingPage() {
                                         </div>
                                     </div>
                                 </div>
-                                <div className="absolute -right-8 top-4 w-32 h-40 bg-[#DC2626] rounded-2xl transform rotate-12 shadow-lg opacity-80" />
-                                <div className="absolute -left-6 top-8 w-28 h-36 bg-[#1A1A2E] rounded-2xl transform -rotate-12 shadow-lg opacity-80" />
+                                <div className="absolute -right-8 top-4 w-32 h-40 bg-[#d8ff6a] rounded-2xl transform rotate-12 shadow-lg opacity-80" />
+                                <div className="absolute -left-6 top-8 w-28 h-36 bg-[#F1F3F8] rounded-2xl transform -rotate-12 shadow-lg opacity-80" />
                             </div>
                         )}
                         {currentSlide.illustration === "send" && (
                             <div className="relative">
-                                <div className="w-32 h-32 bg-[#0033FF] rounded-full shadow-lg flex items-center justify-center">
+                                <div className="w-32 h-32 bg-[#0F172A] rounded-full shadow-lg flex items-center justify-center">
                                     <svg
                                         className="w-16 h-16 text-white"
                                         fill="none"
@@ -97,14 +97,14 @@ export default function OnboardingPage() {
                                         />
                                     </svg>
                                 </div>
-                                <div className="absolute -right-8 -top-4 w-12 h-12 bg-[#10B981] rounded-full opacity-60" />
-                                <div className="absolute -left-6 top-12 w-8 h-8 bg-[#F59E0B] rounded-full opacity-60" />
-                                <div className="absolute right-4 -bottom-6 w-6 h-6 bg-[#DC2626] rounded-full opacity-60" />
+                                <div className="absolute -right-8 -top-4 w-12 h-12 bg-[#12B76A] rounded-full opacity-60" />
+                                <div className="absolute -left-6 top-12 w-8 h-8 bg-[#d8ff6a] rounded-full opacity-60" />
+                                <div className="absolute right-4 -bottom-6 w-6 h-6 bg-[#F04438] rounded-full opacity-60" />
                             </div>
                         )}
                         {currentSlide.illustration === "wallet" && (
                             <div className="relative">
-                                <div className="w-48 h-32 bg-gradient-to-br from-[#0033FF] to-[#0055FF] rounded-2xl shadow-lg p-4">
+                                <div className="w-48 h-32 bg-gradient-to-br from-[#0F172A] to-[#111827] rounded-2xl shadow-lg p-4">
                                     <div className="flex justify-between items-start mb-4">
                                         <span className="text-white text-xs opacity-80">残高</span>
                                         <svg
@@ -121,12 +121,12 @@ export default function OnboardingPage() {
                                             />
                                         </svg>
                                     </div>
-                                    <p className="text-white text-2xl font-bold">¥12,500</p>
-                                    <p className="text-white text-xs opacity-60">JPYC</p>
+                                    <p className="text-white text-2xl font-bold">12.5</p>
+                                    <p className="text-white text-xs opacity-60">KAS</p>
                                 </div>
-                                <div className="absolute -right-4 -bottom-4 w-20 h-20 bg-[#F5F7FA] rounded-2xl shadow-lg flex items-center justify-center">
+                                <div className="absolute -right-4 -bottom-4 w-20 h-20 bg-white rounded-2xl shadow-lg flex items-center justify-center">
                                     <svg
-                                        className="w-10 h-10 text-[#10B981]"
+                                        className="w-10 h-10 text-[#12B76A]"
                                         fill="none"
                                         stroke="currentColor"
                                         viewBox="0 0 24 24"
@@ -145,7 +145,7 @@ export default function OnboardingPage() {
                 </div>
 
                 {/* Title */}
-                <h1 className="text-3xl font-bold text-[#1A1A2E] text-center mb-4 whitespace-pre-line">
+                <h1 className="text-3xl font-bold text-[#0F172A] text-center mb-4 whitespace-pre-line">
                     {currentSlide.title}
                 </h1>
 
@@ -162,7 +162,7 @@ export default function OnboardingPage() {
                     {slides.map((_, i) => (
                         <div
                             key={i}
-                            className={`h-2 rounded-full transition-all ${i === step ? "w-6 bg-[#0033FF]" : "w-2 bg-[#D1D5DB]"
+                            className={`h-2 rounded-full transition-all ${i === step ? "w-6 bg-[#0F172A]" : "w-2 bg-[#E6E8F0]"
                                 }`}
                         />
                     ))}
@@ -172,15 +172,15 @@ export default function OnboardingPage() {
                 <div className="space-y-3">
                     <button
                         onClick={() => router.push("/login?mode=register")}
-                        className="w-full py-4 border-2 border-[#0033FF] text-[#0033FF] rounded-xl font-semibold text-lg
-                       hover:bg-[#0033FF]/5 active:scale-[0.98] transition-all"
+                        className="w-full py-4 border border-[#E6E8F0] text-[#0F172A] rounded-xl font-semibold text-lg
+                       hover:bg-[#F1F3F8] active:scale-[0.98] transition-all"
                     >
                         新規登録
                     </button>
                     <button
                         onClick={() => router.push("/login?mode=login")}
-                        className="w-full py-4 bg-[#0033FF] text-white rounded-xl font-semibold text-lg
-                       hover:bg-[#0029CC] active:scale-[0.98] transition-all"
+                        className="w-full py-4 bg-[#0F172A] text-white rounded-xl font-semibold text-lg
+                       hover:bg-[#111827] active:scale-[0.98] transition-all"
                     >
                         ログイン
                     </button>

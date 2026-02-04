@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, ReactNode } from "react";
 import Link from "next/link";
 import { useEvmAddress, useIsInitialized, useIsSignedIn } from "@coinbase/cdp-hooks";
 import NumPad from "@/components/NumPad";
-import { useRefund, useMerchantRegistration } from "@/hooks/usePayment";
-import { getMerchantRegistrationStatus, canRefundPayment, formatJPYC, parseJPYC, MerchantRegistrationStatus } from "@/lib/onchain";
-import { CHAIN_IDS, CHAIN_NAMES, QR_EXPIRY_MS } from "@/lib/constants";
+import { DesktopSidebar } from "@/components/DesktopSidebar";
+import { useRefund, useMerchantRegistration, usePaymentRequest } from "@/hooks/usePayment";
+import { getMerchantRegistrationStatus, canRefundPayment, parseKAS, MerchantRegistrationStatus } from "@/lib/onchain";
+import { CHAIN_IDS, CHAIN_NAMES, QR_EXPIRY_MS, NATIVE_TOKEN_SYMBOL } from "@/lib/constants";
+import { keccak256, encodePacked } from "viem";
 import QRCode from "react-qr-code";
 
 type Mode = "input" | "qr" | "refund" | "setup";
@@ -25,6 +27,7 @@ export default function RegisterPage() {
     const { evmAddress } = useEvmAddress();
     const { executeRefund, isPending: isRefunding } = useRefund();
     const { registerMerchant, isPending: isRegistering } = useMerchantRegistration();
+    const { createOnChainRequest, isPending: isIssuingOnChain, error: onChainError } = usePaymentRequest();
 
     const [mode, setMode] = useState<Mode>("input");
     const [amount, setAmount] = useState("");
@@ -34,24 +37,19 @@ export default function RegisterPage() {
     const [expiryTimer, setExpiryTimer] = useState(0);
     const [error, setError] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
-    const [activeChainId, setActiveChainId] = useState<number>(CHAIN_IDS.SEPOLIA);
+    const [activeChainId, setActiveChainId] = useState<number>(CHAIN_IDS.KASPLEX);
 
-    // Registration status for each chain
     const [registrationSteps, setRegistrationSteps] = useState<RegistrationStep[]>([
-        { chainId: CHAIN_IDS.SEPOLIA, chainName: "Sepolia", isRegistered: false, isLoading: false, error: null },
-        { chainId: CHAIN_IDS.AMOY, chainName: "Amoy", isRegistered: false, isLoading: false, error: null },
+        { chainId: CHAIN_IDS.KASPLEX, chainName: CHAIN_NAMES[CHAIN_IDS.KASPLEX], isRegistered: false, isLoading: false, error: null },
+        { chainId: CHAIN_IDS.IGRA, chainName: CHAIN_NAMES[CHAIN_IDS.IGRA], isRegistered: false, isLoading: false, error: null },
     ]);
 
-    // Is fully registered on all chains?
-    const isFullyRegistered = registrationSteps.every(step => step.isRegistered);
 
-    // Check merchant registration on mount
     const checkRegistration = useCallback(async () => {
         if (!evmAddress) return;
 
         setIsLoading(true);
         try {
-            // Check on-chain registration for all chains
             const status = await getMerchantRegistrationStatus(evmAddress);
 
             setRegistrationSteps(prev => prev.map(step => ({
@@ -59,7 +57,6 @@ export default function RegisterPage() {
                 isRegistered: status[step.chainId as keyof MerchantRegistrationStatus] as boolean || false,
             })));
 
-            // Check DB for merchant name
             const res = await fetch(`/api/merchants?address=${evmAddress}`);
             if (res.ok) {
                 const data = await res.json();
@@ -68,7 +65,6 @@ export default function RegisterPage() {
                 }
             }
 
-            // If not fully registered, show setup
             if (!status.isFullyRegistered) {
                 setMode("setup");
             }
@@ -85,20 +81,35 @@ export default function RegisterPage() {
         }
     }, [isInitialized, evmAddress, checkRegistration]);
 
-    // Format amount with commas
     const formattedAmount = useMemo(() => {
         if (!amount) return "0";
         return parseInt(amount).toLocaleString();
     }, [amount]);
 
-    // Create payment request
     const handleConfirm = async () => {
         if (!amount || amount === "0" || !evmAddress) return;
 
         setError(null);
 
         try {
-            const amountWei = parseJPYC(amount).toString();
+            const amountWei = parseKAS(amount).toString();
+            const requestId = `req_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+            const paymentId = keccak256(encodePacked(["string"], [requestId]));
+
+            const expiresAtMs = Date.now() + QR_EXPIRY_MS;
+            const expiresAtSec = Math.floor(expiresAtMs / 1000);
+
+            const onChainResult = await createOnChainRequest({
+                paymentId,
+                chainId: activeChainId,
+                amount: BigInt(amountWei),
+                expiresAt: expiresAtSec,
+            });
+
+            if (!onChainResult.success) {
+                setError(onChainResult.error || "オンチェーン発行に失敗しました");
+                return;
+            }
 
             const res = await fetch("/api/payment-request", {
                 method: "POST",
@@ -109,6 +120,9 @@ export default function RegisterPage() {
                     merchantName: merchantName || "店舗",
                     merchantIcon: "🏪",
                     amount: amountWei,
+                    requestId,
+                    paymentId,
+                    expiresAt: expiresAtMs,
                 }),
             });
 
@@ -120,21 +134,17 @@ export default function RegisterPage() {
 
             const data = await res.json();
 
-            // Generate QR URL
             const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
             const url = `${baseUrl}/pay?r=${data.requestId}&t=${data.token}`;
             setPaymentUrl(url);
 
-            // Start expiry timer
             setExpiryTimer(Math.floor(QR_EXPIRY_MS / 1000));
-
             setMode("qr");
         } catch (err) {
             setError("決済リクエストの作成に失敗しました");
         }
     };
 
-    // Expiry countdown
     useEffect(() => {
         if (mode !== "qr" || expiryTimer <= 0) return;
 
@@ -162,11 +172,9 @@ export default function RegisterPage() {
         }
     };
 
-    // Register on a specific chain
     const handleRegisterOnChain = async (chainId: number) => {
         if (!merchantName || !evmAddress) return;
 
-        // Update loading state for this chain
         setRegistrationSteps(prev => prev.map(step =>
             step.chainId === chainId ? { ...step, isLoading: true, error: null } : step
         ));
@@ -175,18 +183,15 @@ export default function RegisterPage() {
             const result = await registerMerchant(merchantName, undefined, chainId);
 
             if (result.success) {
-                // Update registration status
                 setRegistrationSteps(prev => prev.map(step =>
                     step.chainId === chainId ? { ...step, isRegistered: true, isLoading: false } : step
                 ));
 
-                // Check if all chains are now registered
                 const allRegistered = registrationSteps.every(step =>
                     step.chainId === chainId ? true : step.isRegistered
                 );
 
                 if (allRegistered) {
-                    // Update DB with full registration
                     await fetch("/api/merchants", {
                         method: "PUT",
                         headers: { "Content-Type": "application/json" },
@@ -214,7 +219,6 @@ export default function RegisterPage() {
 
         setError(null);
 
-        // Check if refund is allowed
         const canRefund = await canRefundPayment(refundId, activeChainId);
         if (!canRefund) {
             setError("この取引は返金できません（72時間経過済み）");
@@ -231,294 +235,341 @@ export default function RegisterPage() {
         }
     };
 
-    // Not signed in
+    const registeredChains = registrationSteps.filter(step => step.isRegistered);
+
+    const renderShell = (mobile: ReactNode, desktop: ReactNode) => (
+        <div className="min-h-screen bg-[#F5F6FA]">
+            <div className="lg:hidden">{mobile}</div>
+            <div className="hidden lg:grid lg:grid-cols-[240px_1fr] lg:gap-6 lg:p-6">
+                <DesktopSidebar active="merchant" />
+                <main className="space-y-6">{desktop}</main>
+            </div>
+        </div>
+    );
+
     if (!isSignedIn) {
-        return null; // AuthGuard will handle this
+        return null;
     }
 
-    // Loading state
     if (!isInitialized || isLoading) {
         return (
-            <div className="min-h-screen bg-white flex items-center justify-center">
-                <div className="animate-spin w-8 h-8 border-4 border-[#0033FF] border-t-transparent rounded-full" />
+            <div className="min-h-screen bg-[#F5F6FA] flex items-center justify-center">
+                <div className="animate-spin w-8 h-8 border-4 border-[#0F172A] border-t-transparent rounded-full" />
             </div>
         );
     }
 
-    // Setup mode (registration required)
     if (mode === "setup") {
         const completedSteps = registrationSteps.filter(s => s.isRegistered).length;
         const totalSteps = registrationSteps.length;
 
-        return (
-            <div className="min-h-screen bg-white flex flex-col">
-                <header className="flex items-center justify-between px-4 py-4">
-                    <Link href="/merchant" className="p-2 -ml-2">
-                        <svg className="w-6 h-6 text-[#1A1A2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                        </svg>
-                    </Link>
-                    <h1 className="text-lg font-bold text-[#1A1A2E]">店舗登録</h1>
-                    <div className="w-10" />
-                </header>
-
-                <div className="flex-1 px-6 py-8">
-                    {/* Progress */}
-                    <div className="mb-6">
-                        <div className="flex items-center justify-between mb-2">
-                            <span className="text-sm text-[#6B7280]">登録状況</span>
-                            <span className="text-sm font-medium text-[#1A1A2E]">{completedSteps}/{totalSteps} 完了</span>
-                        </div>
-                        <div className="w-full h-2 bg-[#F5F7FA] rounded-full overflow-hidden">
-                            <div
-                                className="h-full bg-[#0033FF] transition-all duration-500"
-                                style={{ width: `${(completedSteps / totalSteps) * 100}%` }}
-                            />
-                        </div>
+        const setupBody = (
+            <>
+                <div className="mb-6">
+                    <div className="flex items-center justify-between mb-2">
+                        <span className="text-sm text-[#98A2B3]">登録状況</span>
+                        <span className="text-sm font-medium text-[#0F172A]">{completedSteps}/{totalSteps} 完了</span>
                     </div>
-
-                    <p className="text-sm text-[#6B7280] mb-6">
-                        JPYC PAYで決済を受け付けるには、すべてのチェーンでの店舗登録が必要です。
-                    </p>
-
-                    {/* Merchant Name Input */}
-                    <div className="mb-6">
-                        <label className="block text-sm font-medium text-[#6B7280] mb-2">
-                            店舗名
-                        </label>
-                        <input
-                            type="text"
-                            value={merchantName}
-                            onChange={(e) => setMerchantName(e.target.value)}
-                            placeholder="例: カフェABC"
-                            className="w-full px-4 py-3 bg-[#F5F7FA] rounded-xl border-none focus:ring-2 focus:ring-[#0033FF]"
+                    <div className="w-full h-2 bg-white/70 rounded-full overflow-hidden">
+                        <div
+                            className="h-full bg-[#d8ff6a] transition-all duration-500"
+                            style={{ width: `${(completedSteps / totalSteps) * 100}%` }}
                         />
                     </div>
+                </div>
 
-                    {/* Chain Registration Steps */}
-                    <div className="space-y-4">
-                        {registrationSteps.map((step) => (
-                            <div
-                                key={step.chainId}
-                                className={`p-4 rounded-xl border-2 ${step.isRegistered
-                                        ? "border-[#10B981] bg-green-50"
-                                        : "border-[#E5E7EB] bg-white"
-                                    }`}
-                            >
-                                <div className="flex items-center justify-between mb-2">
-                                    <div className="flex items-center gap-2">
-                                        {step.isRegistered ? (
-                                            <div className="w-6 h-6 bg-[#10B981] rounded-full flex items-center justify-center">
-                                                <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                                </svg>
-                                            </div>
-                                        ) : (
-                                            <div className="w-6 h-6 bg-[#E5E7EB] rounded-full flex items-center justify-center">
-                                                <span className="text-xs text-[#6B7280]">
-                                                    {registrationSteps.indexOf(step) + 1}
-                                                </span>
-                                            </div>
-                                        )}
-                                        <span className="font-medium text-[#1A1A2E]">{step.chainName}</span>
-                                    </div>
+                <p className="text-sm text-[#6B7280] mb-6">
+                    GhstPayで決済を受け付けるには、すべてのチェーンでの店舗登録が必要です。
+                </p>
 
+                <div className="mb-6">
+                    <label className="block text-sm font-medium text-[#6B7280] mb-2">店舗名</label>
+                    <input
+                        type="text"
+                        value={merchantName}
+                        onChange={(e) => setMerchantName(e.target.value)}
+                        placeholder="例: カフェABC"
+                        className="w-full px-4 py-3 bg-white rounded-xl border-none focus:ring-2 focus:ring-[#d8ff6a]"
+                    />
+                </div>
+
+                <div className="space-y-4">
+                    {registrationSteps.map((step) => (
+                        <div
+                            key={step.chainId}
+                            className={`p-4 rounded-xl border-2 ${step.isRegistered
+                                ? "border-[#12B76A] bg-[#ECFDF3]"
+                                : "border-[#E6E8F0] bg-white"}`}
+                        >
+                            <div className="flex items-center justify-between mb-2">
+                                <div className="flex items-center gap-2">
                                     {step.isRegistered ? (
-                                        <span className="text-sm text-[#10B981]">登録済み ✓</span>
+                                        <div className="w-6 h-6 bg-[#12B76A] rounded-full flex items-center justify-center">
+                                            <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                            </svg>
+                                        </div>
                                     ) : (
-                                        <button
-                                            onClick={() => handleRegisterOnChain(step.chainId)}
-                                            disabled={!merchantName || step.isLoading || isRegistering}
-                                            className="px-4 py-2 bg-[#0033FF] text-white text-sm rounded-lg font-medium
-                                                     disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >
-                                            {step.isLoading ? "登録中..." : "登録"}
-                                        </button>
+                                        <div className="w-6 h-6 bg-[#F1F3F8] rounded-full flex items-center justify-center">
+                                            <span className="text-xs text-[#98A2B3]">
+                                                {registrationSteps.indexOf(step) + 1}
+                                            </span>
+                                        </div>
                                     )}
+                                    <span className="font-medium text-[#0F172A]">{step.chainName}</span>
                                 </div>
 
-                                {step.error && (
-                                    <p className="text-sm text-red-500 mt-2">{step.error}</p>
+                                {step.isRegistered ? (
+                                    <span className="text-sm text-[#12B76A]">登録済み ✓</span>
+                                ) : (
+                                    <button
+                                        onClick={() => handleRegisterOnChain(step.chainId)}
+                                        disabled={!merchantName || step.isLoading || isRegistering}
+                                        className="px-4 py-2 bg-[#d8ff6a] text-[#0F172A] text-sm rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                        {step.isLoading ? "登録中..." : "登録"}
+                                    </button>
                                 )}
                             </div>
-                        ))}
-                    </div>
 
-                    <p className="text-xs text-[#9CA3AF] mt-6 text-center">
-                        ※ 各チェーンでの登録にはガス代がかかります
-                    </p>
+                            {step.error && (
+                                <p className="text-sm text-red-500 mt-2">{step.error}</p>
+                            )}
+                        </div>
+                    ))}
                 </div>
-            </div>
+
+                <p className="text-xs text-[#98A2B3] mt-6 text-center">
+                    ※ 各チェーンでの登録にはガス代がかかります
+                </p>
+            </>
+        );
+
+        return renderShell(
+            (
+                <div className="min-h-screen bg-[#F5F6FA] flex flex-col">
+                    <header className="flex items-center justify-between px-4 py-4">
+                        <Link href="/merchant" className="p-2 -ml-2">
+                            <svg className="w-6 h-6 text-[#0F172A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </Link>
+                        <h1 className="text-lg font-semibold text-[#0F172A]">店舗登録</h1>
+                        <div className="w-10" />
+                    </header>
+                    <div className="flex-1 px-6 py-8">{setupBody}</div>
+                </div>
+            ),
+            (
+                <div className="max-w-2xl">
+                    <h1 className="text-xl font-semibold text-[#0F172A] mb-4">店舗登録</h1>
+                    <div className="ghst-card p-8">{setupBody}</div>
+                </div>
+            )
         );
     }
 
-    // QR Display Screen
     if (mode === "qr") {
         const minutes = Math.floor(expiryTimer / 60);
         const seconds = expiryTimer % 60;
         const isExpired = expiryTimer <= 0;
 
-        return (
-            <div className="min-h-screen bg-white flex flex-col">
-                <header className="flex items-center justify-between px-4 py-4">
-                    <button onClick={handleBack} className="p-2 -ml-2">
-                        <svg className="w-6 h-6 text-[#1A1A2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                        </svg>
-                    </button>
-                    <span className={`text-sm ${isExpired ? "text-[#EF4444]" : "text-[#6B7280]"}`}>
-                        {isExpired ? "期限切れ" : `${minutes}:${seconds.toString().padStart(2, "0")}`}
-                    </span>
-                    <div className="w-10" />
-                </header>
+        const qrBody = (
+            <>
+                <div className="flex items-center gap-3 mb-6">
+                    <span className="text-4xl">🏪</span>
+                    <h2 className="text-xl font-bold text-[#0F172A]">{merchantName || "店舗"}</h2>
+                </div>
 
-                <div className="flex-1 flex flex-col items-center justify-center px-6">
-                    <div className="flex items-center gap-3 mb-6">
-                        <span className="text-4xl">🏪</span>
-                        <h2 className="text-xl font-bold text-[#1A1A2E]">{merchantName || "店舗"}</h2>
+                <p className="text-4xl font-bold text-[#0F172A] mb-2">{formattedAmount}</p>
+                <p className="text-sm text-[#6B7280] mb-6">{NATIVE_TOKEN_SYMBOL}</p>
+
+                {isExpired ? (
+                    <div className="p-6 bg-red-50 rounded-2xl">
+                        <p className="text-[#F04438] text-center">
+                            QRコードの有効期限が切れました。<br />
+                            戻って新しいリクエストを作成してください。
+                        </p>
                     </div>
-
-                    <p className="text-4xl font-bold text-[#1A1A2E] mb-8">
-                        ¥{formattedAmount}
-                    </p>
-
-                    {isExpired ? (
-                        <div className="p-6 bg-[#FEF2F2] rounded-2xl">
-                            <p className="text-[#DC2626] text-center">
-                                QRコードの有効期限が切れました。<br />
-                                戻って新しいリクエストを作成してください。
-                            </p>
-                        </div>
-                    ) : (
-                        <div className="p-6 bg-white rounded-2xl shadow-lg">
-                            <QRCode value={paymentUrl} size={200} />
-                        </div>
-                    )}
-
-                    <p className="text-sm text-[#6B7280] mt-6 text-center">
-                        {CHAIN_NAMES[activeChainId]} で決済
-                    </p>
-                </div>
-            </div>
-        );
-    }
-
-    // Refund mode
-    if (mode === "refund") {
-        return (
-            <div className="min-h-screen bg-white flex flex-col">
-                <header className="flex items-center justify-between px-4 py-4">
-                    <button onClick={handleBack} className="p-2 -ml-2">
-                        <svg className="w-6 h-6 text-[#1A1A2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                        </svg>
-                    </button>
-                    <h1 className="text-lg font-bold text-[#1A1A2E]">返金</h1>
-                    <div className="w-10" />
-                </header>
-
-                <div className="flex-1 px-6 py-8">
-                    {error && (
-                        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl">
-                            <p className="text-sm text-red-600">{error}</p>
-                        </div>
-                    )}
-
-                    <div className="mb-6">
-                        <label className="block text-sm font-medium text-[#6B7280] mb-2">
-                            決済ID
-                        </label>
-                        <input
-                            type="text"
-                            value={refundId}
-                            onChange={(e) => setRefundId(e.target.value)}
-                            placeholder="0x..."
-                            className="w-full px-4 py-3 bg-[#F5F7FA] rounded-xl border-none focus:ring-2 focus:ring-[#0033FF] font-mono text-sm"
-                        />
-                    </div>
-
-                    <button
-                        onClick={handleRefundSubmit}
-                        disabled={!refundId || isRefunding}
-                        className="w-full py-4 bg-[#EF4444] text-white rounded-xl font-semibold
-                                 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        {isRefunding ? "返金処理中..." : "返金を実行"}
-                    </button>
-
-                    <p className="text-xs text-[#9CA3AF] mt-4 text-center">
-                        返金は決済から72時間以内のみ可能です
-                    </p>
-                </div>
-            </div>
-        );
-    }
-
-    // Main input mode
-    return (
-        <div className="min-h-screen bg-white flex flex-col">
-            <header className="flex items-center justify-between px-4 py-4">
-                <Link href="/merchant" className="p-2 -ml-2">
-                    <svg className="w-6 h-6 text-[#1A1A2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                </Link>
-                <div className="flex items-center gap-2">
-                    <span className="text-lg">🏪</span>
-                    <h1 className="text-lg font-bold text-[#1A1A2E]">{merchantName || "店舗"}</h1>
-                </div>
-                <button
-                    onClick={() => setMode("refund")}
-                    className="p-2 -mr-2 text-[#6B7280]"
-                    title="返金"
-                >
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
-                    </svg>
-                </button>
-            </header>
-
-            <div className="flex-1 flex flex-col">
-                {/* Chain Selector */}
-                <div className="px-6 py-4 flex gap-2">
-                    {registrationSteps.filter(s => s.isRegistered).map((step) => (
-                        <button
-                            key={step.chainId}
-                            onClick={() => setActiveChainId(step.chainId)}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeChainId === step.chainId
-                                    ? "bg-[#0033FF] text-white"
-                                    : "bg-[#F5F7FA] text-[#6B7280]"
-                                }`}
-                        >
-                            {step.chainName}
-                        </button>
-                    ))}
-                </div>
-
-                {/* Amount Display */}
-                <div className="px-6 py-8 text-center">
-                    <p className="text-5xl font-bold text-[#1A1A2E]">
-                        ¥{formattedAmount}
-                    </p>
-                </div>
-
-                {error && (
-                    <div className="mx-6 mb-4 p-3 bg-red-50 border border-red-200 rounded-xl">
-                        <p className="text-sm text-red-600 text-center">{error}</p>
+                ) : (
+                    <div className="p-6 bg-white rounded-2xl shadow-lg">
+                        <QRCode value={paymentUrl} size={200} />
                     </div>
                 )}
 
-                {/* NumPad */}
-                <div className="flex-1 flex items-end px-6 pb-8">
-                    <NumPad
-                        value={amount}
-                        onChange={setAmount}
-                        onConfirm={handleConfirm}
-                        confirmText="QRコードを生成"
-                        maxLength={8}
+                <p className="text-sm text-[#6B7280] mt-6 text-center">
+                    {CHAIN_NAMES[activeChainId]} で決済
+                </p>
+                {onChainError && (
+                    <p className="text-xs text-[#F04438] mt-3 text-center">
+                        {onChainError}
+                    </p>
+                )}
+            </>
+        );
+
+        return renderShell(
+            (
+                <div className="min-h-screen bg-[#F5F6FA] flex flex-col">
+                    <header className="flex items-center justify-between px-4 py-4">
+                        <button onClick={handleBack} className="p-2 -ml-2">
+                            <svg className="w-6 h-6 text-[#0F172A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                        <span className={`text-sm ${isExpired ? "text-[#F04438]" : "text-[#6B7280]"}`}>
+                            {isExpired ? "期限切れ" : `${minutes}:${seconds.toString().padStart(2, "0")}`}
+                        </span>
+                        <div className="w-10" />
+                    </header>
+                    <div className="flex-1 flex flex-col items-center justify-center px-6">{qrBody}</div>
+                </div>
+            ),
+            (
+                <div className="max-w-xl">
+                    <div className="flex items-center justify-between mb-4">
+                        <h1 className="text-xl font-semibold text-[#0F172A]">QR決済</h1>
+                        <span className={`text-sm ${isExpired ? "text-[#F04438]" : "text-[#6B7280]"}`}>
+                            {isExpired ? "期限切れ" : `${minutes}:${seconds.toString().padStart(2, "0")}`}
+                        </span>
+                    </div>
+                    <div className="ghst-card p-8 flex flex-col items-center">{qrBody}</div>
+                </div>
+            )
+        );
+    }
+
+    if (mode === "refund") {
+        const refundForm = (
+            <>
+                {error && (
+                    <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl">
+                        <p className="text-sm text-[#F04438]">{error}</p>
+                    </div>
+                )}
+
+                <div className="mb-6">
+                    <label className="block text-sm font-medium text-[#6B7280] mb-2">決済ID</label>
+                    <input
+                        type="text"
+                        value={refundId}
+                        onChange={(e) => setRefundId(e.target.value)}
+                        placeholder="payment_id"
+                        className="w-full px-4 py-3 bg-white rounded-xl border-none focus:ring-2 focus:ring-[#d8ff6a] font-mono text-sm"
                     />
                 </div>
+
+                <button
+                    onClick={handleRefundSubmit}
+                    disabled={!refundId || isRefunding}
+                    className="w-full py-4 bg-[#F04438] text-white rounded-xl font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                    {isRefunding ? "返金処理中..." : "返金を実行"}
+                </button>
+
+                <p className="text-xs text-[#98A2B3] mt-4 text-center">
+                    返金は決済から72時間以内のみ可能です
+                </p>
+            </>
+        );
+
+        return renderShell(
+            (
+                <div className="min-h-screen bg-[#F5F6FA] flex flex-col">
+                    <header className="flex items-center justify-between px-4 py-4">
+                        <button onClick={handleBack} className="p-2 -ml-2">
+                            <svg className="w-6 h-6 text-[#0F172A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                        <h1 className="text-lg font-semibold text-[#0F172A]">返金</h1>
+                        <div className="w-10" />
+                    </header>
+                    <div className="flex-1 px-6 py-8">{refundForm}</div>
+                </div>
+            ),
+            (
+                <div className="max-w-xl">
+                    <h1 className="text-xl font-semibold text-[#0F172A] mb-4">返金</h1>
+                    <div className="ghst-card p-8">{refundForm}</div>
+                </div>
+            )
+        );
+    }
+
+    const inputBody = (
+        <>
+            <div className="px-6 py-4 flex gap-2 flex-wrap">
+                {registeredChains.map((step) => (
+                    <button
+                        key={step.chainId}
+                        onClick={() => setActiveChainId(step.chainId)}
+                        className={`px-4 py-2 rounded-full text-xs font-semibold ${activeChainId === step.chainId
+                            ? "bg-[#d8ff6a] text-[#0F172A]"
+                            : "bg-white text-[#6B7280]"}`}
+                    >
+                        {step.chainName}
+                    </button>
+                ))}
             </div>
-        </div>
+
+            <div className="px-6 py-8 text-center">
+                <p className="text-5xl font-semibold text-[#0F172A]">{formattedAmount}</p>
+                <p className="text-sm text-[#98A2B3] mt-2">{NATIVE_TOKEN_SYMBOL}</p>
+            </div>
+
+            {error && (
+                <div className="mx-6 mb-4 p-3 bg-red-50 border border-red-200 rounded-xl">
+                    <p className="text-sm text-[#F04438] text-center">{error}</p>
+                </div>
+            )}
+
+            <div className="flex-1 flex items-end px-6 pb-8">
+                <NumPad
+                    value={amount}
+                    onChange={setAmount}
+                    onConfirm={handleConfirm}
+                    confirmText={isIssuingOnChain ? "オンチェーン発行中..." : "QRコードを生成"}
+                    maxLength={8}
+                />
+            </div>
+        </>
+    );
+
+    return renderShell(
+        (
+            <div className="min-h-screen bg-[#F5F6FA] flex flex-col">
+                <header className="flex items-center justify-between px-4 py-4">
+                    <Link href="/merchant" className="p-2 -ml-2">
+                        <svg className="w-6 h-6 text-[#0F172A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                        </svg>
+                    </Link>
+                    <div className="flex items-center gap-2">
+                        <span className="text-lg">🏪</span>
+                        <h1 className="text-lg font-semibold text-[#0F172A]">{merchantName || "店舗"}</h1>
+                    </div>
+                    <button
+                        onClick={() => setMode("refund")}
+                        className="p-2 -mr-2 text-[#98A2B3]"
+                        title="返金"
+                    >
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                        </svg>
+                    </button>
+                </header>
+                <div className="flex-1 flex flex-col">{inputBody}</div>
+            </div>
+        ),
+        (
+            <div className="max-w-2xl">
+                <div className="flex items-center justify-between mb-4">
+                    <h1 className="text-xl font-semibold text-[#0F172A]">決済QRの発行</h1>
+                    <button onClick={() => setMode("refund")} className="px-4 py-2 ghst-btn-ghost">返金</button>
+                </div>
+                <div className="ghst-card p-6">{inputBody}</div>
+            </div>
+        )
     );
 }

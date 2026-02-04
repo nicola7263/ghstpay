@@ -1,0 +1,48 @@
+testnet wallet key: 0x4eba9b36cea78e2563a08315df7916f21fdb55cfff514f3bb027b30a4c74b277
+
+
+## 👋 Welcome to Igra Testnet!
+
+Welcome! This document provides the essential details you need to connect to and interact with the Igra Caravel Testnet.
+
+Igra is fully EVM-compatible, meaning you can use familiar tools, applications, and frameworks from the Ethereum ecosystem. This Testnet instance connects to the [Kaspa TN10](https://kaspa.org/tn10-crescendo-hardfork-node-setup-guide/).
+
+## 🚀 Connecting to the Network
+
+Here are the details you’ll need to connect your wallet or application:
+
+- **Network Name:** Igra Caravel
+- **Chain ID:** `19416`
+- **RPC URL:** [https://caravel.igralabs.com:8545](https://caravel.igralabs.com:8545/)
+
+## 🌍 Exploring the Network
+
+You can view network activity using these explorers:
+
+- **Igra Blockchain Explorer:** https://explorer.caravel.igralabs.com/
+- **Kaspa Explorer:** https://explorer-tn10.kaspa.org/
+
+## 💧 Getting Test Tokens (iKAS Faucet)
+
+To test transactions, you’ll need some test iKAS tokens. You can request them from the faucet using the following `curl` command in your terminal.
+
+```bash
+curl -X POST https://igra-faucet-ec24dbd67d05.herokuapp.com/request \ 
+-H "Content-Type: application/json" \
+-d '{"walletAddress": "0xYourWalletAddress", "apiKey": "ad32094f78934ba484bd16c97e20f056"}'
+
+```
+
+Before running replace `"0xYourWalletAddress"` with your actual EVM-compatible wallet address (e.g., from MetaMask).
+
+## ⚠️ Important Considerations & Limitations
+
+
+Please keep the following in mind while using the Igra Testnet:
+
+- **Experimental:** The network is for testing and development *only*.
+- **Not for Production:** Do **not** deploy production applications on this network.
+- **Restarts:** The network may be restarted without prior warning.
+- **Performance:** Performance is currently limited and may fluctuate. It will increase as testing progresses.
+- **Transactions:** Transactions might face delays or failures.
+- **Changes:** Network parameters may change as we optimize the system.

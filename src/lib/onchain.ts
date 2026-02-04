@@ -1,51 +1,54 @@
 import { createPublicClient, http, formatUnits, parseUnits, Chain, defineChain } from "viem";
-import { mainnet, polygon, sepolia } from "viem/chains";
 import {
-    JPYC_ADDRESSES,
     CHAIN_IDS,
     RPC_URLS,
     ROUTER_ADDRESSES,
     ACTIVE_CHAINS,
     CHAIN_NAMES,
+    NATIVE_TOKEN_DECIMALS,
 } from "./constants";
-import { ERC20_ABI, ROUTER_ABI } from "./abi";
+import { ROUTER_ABI } from "./abi";
 
-// Define Polygon Amoy chain (not in viem by default)
-const polygonAmoy = defineChain({
-    id: 80002,
-    name: "Polygon Amoy",
-    nativeCurrency: { name: "MATIC", symbol: "MATIC", decimals: 18 },
+const kasplex = defineChain({
+    id: CHAIN_IDS.KASPLEX,
+    name: "Kasplex zkEVM Testnet",
+    nativeCurrency: { name: "Kaspa", symbol: "KAS", decimals: NATIVE_TOKEN_DECIMALS },
     rpcUrls: {
-        default: { http: ["https://rpc-amoy.polygon.technology"] },
+        default: { http: [RPC_URLS[CHAIN_IDS.KASPLEX]] },
     },
     blockExplorers: {
-        default: { name: "OKLink", url: "https://www.oklink.com/amoy" },
+        default: { name: "Kasplex Explorer", url: "https://explorer.testnet.kasplextest.xyz" },
+    },
+    testnet: true,
+});
+
+const igra = defineChain({
+    id: CHAIN_IDS.IGRA,
+    name: "Igra Caravel",
+    nativeCurrency: { name: "Kaspa", symbol: "KAS", decimals: NATIVE_TOKEN_DECIMALS },
+    rpcUrls: {
+        default: { http: [RPC_URLS[CHAIN_IDS.IGRA]] },
+    },
+    blockExplorers: {
+        default: { name: "Igra Explorer", url: "https://explorer.caravel.igralabs.com" },
     },
     testnet: true,
 });
 
 // Chain configurations
 const CHAIN_CONFIGS: Record<number, { chain: Chain; rpcUrl: string }> = {
-    [CHAIN_IDS.ETHEREUM]: {
-        chain: mainnet,
-        rpcUrl: RPC_URLS[CHAIN_IDS.ETHEREUM],
+    [CHAIN_IDS.KASPLEX]: {
+        chain: kasplex,
+        rpcUrl: RPC_URLS[CHAIN_IDS.KASPLEX],
     },
-    [CHAIN_IDS.POLYGON]: {
-        chain: polygon,
-        rpcUrl: RPC_URLS[CHAIN_IDS.POLYGON],
-    },
-    [CHAIN_IDS.SEPOLIA]: {
-        chain: sepolia,
-        rpcUrl: RPC_URLS[CHAIN_IDS.SEPOLIA],
-    },
-    [CHAIN_IDS.AMOY]: {
-        chain: polygonAmoy,
-        rpcUrl: RPC_URLS[CHAIN_IDS.AMOY],
+    [CHAIN_IDS.IGRA]: {
+        chain: igra,
+        rpcUrl: RPC_URLS[CHAIN_IDS.IGRA],
     },
 };
 
 // Create client for specific chain
-function getClient(chainId: number) {
+export function getPublicClient(chainId: number) {
     const config = CHAIN_CONFIGS[chainId];
     if (!config) throw new Error(`Unsupported chain: ${chainId}`);
 
@@ -53,12 +56,6 @@ function getClient(chainId: number) {
         chain: config.chain,
         transport: http(config.rpcUrl),
     });
-}
-
-// Get JPYC address for a specific chain
-function getJPYCAddress(chainId: number): `0x${string}` | null {
-    const address = JPYC_ADDRESSES[chainId];
-    return address ? (address as `0x${string}`) : null;
 }
 
 // Get router address for a specific chain
@@ -82,41 +79,28 @@ export interface TotalBalance {
     perChain: ChainBalance[];
 }
 
-// Get JPYC balance for an address on a specific chain
-export async function getJPYCBalance(address: string, chainId: number): Promise<bigint> {
-    const client = getClient(chainId);
-    const jpycAddress = getJPYCAddress(chainId);
-
-    if (!jpycAddress) {
-        console.warn(`JPYC not deployed on chain ${chainId}`);
-        return BigInt(0);
-    }
+// Get KAS balance for an address on a specific chain
+export async function getKASBalance(address: string, chainId: number): Promise<bigint> {
+    const client = getPublicClient(chainId);
 
     try {
-        const balance = await client.readContract({
-            address: jpycAddress,
-            abi: ERC20_ABI,
-            functionName: "balanceOf",
-            args: [address as `0x${string}`],
-        });
-
-        return balance as bigint;
+        return await client.getBalance({ address: address as `0x${string}` });
     } catch (error) {
-        console.error(`Error fetching JPYC balance on chain ${chainId}:`, error);
+        console.error(`Error fetching KAS balance on chain ${chainId}:`, error);
         return BigInt(0);
     }
 }
 
-// Get JPYC balances on all ACTIVE chains with total
-export async function getAllJPYCBalances(address: string): Promise<TotalBalance> {
+// Get KAS balances on all ACTIVE chains with total
+export async function getAllKASBalances(address: string): Promise<TotalBalance> {
     const results = await Promise.all(
         ACTIVE_CHAINS.map(async (chainId) => {
-            const balance = await getJPYCBalance(address, chainId);
+            const balance = await getKASBalance(address, chainId);
             return {
                 chainId,
                 chainName: CHAIN_NAMES[chainId] || "Unknown",
                 balance,
-                formatted: formatUnits(balance, 18),
+                formatted: formatUnits(balance, NATIVE_TOKEN_DECIMALS),
             };
         })
     );
@@ -125,7 +109,7 @@ export async function getAllJPYCBalances(address: string): Promise<TotalBalance>
 
     return {
         total,
-        formatted: formatUnits(total, 18),
+        formatted: formatUnits(total, NATIVE_TOKEN_DECIMALS),
         perChain: results,
     };
 }
@@ -135,38 +119,11 @@ export async function getChainsWithSufficientBalance(
     address: string,
     requiredAmount: bigint
 ): Promise<ChainBalance[]> {
-    const { perChain } = await getAllJPYCBalances(address);
+    const { perChain } = await getAllKASBalances(address);
 
     return perChain.filter((b) => b.balance >= requiredAmount);
 }
 
-// Check JPYC allowance for the router contract
-export async function getJPYCAllowance(
-    ownerAddress: string,
-    chainId: number
-): Promise<bigint> {
-    const client = getClient(chainId);
-    const jpycAddress = getJPYCAddress(chainId);
-    const routerAddress = getRouterAddress(chainId);
-
-    if (!jpycAddress || !routerAddress) {
-        return BigInt(0);
-    }
-
-    try {
-        const allowance = await client.readContract({
-            address: jpycAddress,
-            abi: ERC20_ABI,
-            functionName: "allowance",
-            args: [ownerAddress as `0x${string}`, routerAddress],
-        });
-
-        return allowance as bigint;
-    } catch (error) {
-        console.error(`Error fetching allowance on chain ${chainId}:`, error);
-        return BigInt(0);
-    }
-}
 
 // Get payment details from on-chain
 export async function getPaymentOnChain(
@@ -176,12 +133,13 @@ export async function getPaymentOnChain(
     exists: boolean;
     payer?: string;
     merchant?: string;
+    token?: string;
     amount?: bigint;
     fee?: bigint;
     timestamp?: bigint;
     refunded?: boolean;
 } | null> {
-    const client = getClient(chainId);
+    const client = getPublicClient(chainId);
     const routerAddress = getRouterAddress(chainId);
 
     if (!routerAddress) return null;
@@ -210,6 +168,7 @@ export async function getPaymentOnChain(
             exists: true,
             payer: payment.payer,
             merchant: payment.merchant,
+            token: payment.token,
             amount: payment.amount,
             fee: payment.fee,
             timestamp: payment.timestamp,
@@ -221,10 +180,65 @@ export async function getPaymentOnChain(
     }
 }
 
+// Get payment request details from on-chain
+export async function getPaymentRequestOnChain(
+    paymentId: string,
+    chainId: number
+): Promise<{
+    exists: boolean;
+    merchant?: string;
+    token?: string;
+    amount?: bigint;
+    fee?: bigint;
+    expiresAt?: bigint;
+    fulfilled?: boolean;
+    canceled?: boolean;
+} | null> {
+    const client = getPublicClient(chainId);
+    const routerAddress = getRouterAddress(chainId);
+
+    if (!routerAddress) return null;
+
+    try {
+        const request = await client.readContract({
+            address: routerAddress,
+            abi: ROUTER_ABI,
+            functionName: "getPaymentRequest",
+            args: [paymentId as `0x${string}`],
+        }) as {
+            merchant: string;
+            token: string;
+            amount: bigint;
+            fee: bigint;
+            expiresAt: bigint;
+            fulfilled: boolean;
+            canceled: boolean;
+        };
+
+        if (request.merchant === "0x0000000000000000000000000000000000000000") {
+            return { exists: false };
+        }
+
+        return {
+            exists: true,
+            merchant: request.merchant,
+            token: request.token,
+            amount: request.amount,
+            fee: request.fee,
+            expiresAt: request.expiresAt,
+            fulfilled: request.fulfilled,
+            canceled: request.canceled,
+        };
+    } catch (error) {
+        console.error(`Error fetching payment request on chain ${chainId}:`, error);
+        return null;
+    }
+}
+
 // Merchant registration status per chain
 export interface MerchantRegistrationStatus {
-    [CHAIN_IDS.SEPOLIA]: boolean;
-    [CHAIN_IDS.AMOY]: boolean;
+    [CHAIN_IDS.KASPLEX]: boolean;
+    [CHAIN_IDS.IGRA]: boolean;
     isFullyRegistered: boolean;
 }
 
@@ -233,7 +247,7 @@ export async function isMerchantRegisteredOnChain(
     address: string,
     chainId: number
 ): Promise<boolean> {
-    const client = getClient(chainId);
+    const client = getPublicClient(chainId);
     const routerAddress = getRouterAddress(chainId);
 
     if (!routerAddress) return false;
@@ -257,15 +271,15 @@ export async function isMerchantRegisteredOnChain(
 export async function getMerchantRegistrationStatus(
     address: string
 ): Promise<MerchantRegistrationStatus> {
-    const [sepolia, amoy] = await Promise.all([
-        isMerchantRegisteredOnChain(address, CHAIN_IDS.SEPOLIA),
-        isMerchantRegisteredOnChain(address, CHAIN_IDS.AMOY),
+    const [kasplexStatus, igraStatus] = await Promise.all([
+        isMerchantRegisteredOnChain(address, CHAIN_IDS.KASPLEX),
+        isMerchantRegisteredOnChain(address, CHAIN_IDS.IGRA),
     ]);
 
     return {
-        [CHAIN_IDS.SEPOLIA]: sepolia,
-        [CHAIN_IDS.AMOY]: amoy,
-        isFullyRegistered: sepolia && amoy,
+        [CHAIN_IDS.KASPLEX]: kasplexStatus,
+        [CHAIN_IDS.IGRA]: igraStatus,
+        isFullyRegistered: kasplexStatus && igraStatus,
     };
 }
 
@@ -274,7 +288,7 @@ export async function canRefundPayment(
     paymentId: string,
     chainId: number
 ): Promise<boolean> {
-    const client = getClient(chainId);
+    const client = getPublicClient(chainId);
     const routerAddress = getRouterAddress(chainId);
 
     if (!routerAddress) return false;
@@ -294,14 +308,14 @@ export async function canRefundPayment(
     }
 }
 
-// Format JPYC amount for display (18 decimals)
-export function formatJPYC(amount: bigint): string {
-    const formatted = formatUnits(amount, 18);
+// Format KAS amount for display (18 decimals)
+export function formatKAS(amount: bigint): string {
+    const formatted = formatUnits(amount, NATIVE_TOKEN_DECIMALS);
     const num = parseFloat(formatted);
-    return num.toLocaleString("ja-JP", { maximumFractionDigits: 0 });
+    return num.toLocaleString("ja-JP", { maximumFractionDigits: 6 });
 }
 
-// Parse JPYC amount from string to bigint
-export function parseJPYC(amount: string): bigint {
-    return parseUnits(amount, 18);
+// Parse KAS amount from string to bigint
+export function parseKAS(amount: string): bigint {
+    return parseUnits(amount, NATIVE_TOKEN_DECIMALS);
 }

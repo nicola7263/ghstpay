@@ -1,0 +1,11 @@
+testnet wallet key: 0x4eba9b36cea78e2563a08315df7916f21fdb55cfff514f3bb027b30a4c74b277
+Kasplex zkEVM Testnet
+ChainID	Currency	Block Gas Limit
+167012(0x28c64)	KAS	30000000
+
+Kasplex zkEVM Testnet Explorer URL List
+Explorer Name	Explorer URL
+Kasplex Explorer	https://explorer.testnet.kasplextest.xyz/
+Kasplex zkEVM Testnet RPC URL
+RPC Server 
+https://rpc.kasplextest.xyz

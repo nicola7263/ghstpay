@@ -10,13 +10,13 @@ import {
 
 // Message template for wallet signature
 function getSignMessage(address: string, nonce: string): string {
-    return `JPYC PAY 店舗認証
+    return `GhstPay 店舗認証
 
 ウォレットアドレス: ${address}
 認証コード: ${nonce}
 タイムスタンプ: ${new Date().toISOString().split('T')[0]}
 
-この署名はJPYC PAYの店舗機能へのアクセスを許可します。
+この署名はGhstPayの店舗機能へのアクセスを許可します。
 署名は24時間有効です。`;
 }
 
@@ -68,8 +68,9 @@ export async function GET(request: NextRequest) {
             );
         }
 
-        const nonce = await generateMerchantNonce(address);
-        const message = getSignMessage(address, nonce);
+        const normalizedAddress = address.toLowerCase();
+        const nonce = await generateMerchantNonce(normalizedAddress);
+        const message = getSignMessage(normalizedAddress, nonce);
 
         return NextResponse.json({
             nonce,
@@ -107,8 +108,10 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        const normalizedAddress = address.toLowerCase();
+
         // Verify nonce is valid and not expired
-        const nonceValid = await verifyMerchantNonce(address, nonce);
+        const nonceValid = await verifyMerchantNonce(normalizedAddress, nonce);
         if (!nonceValid) {
             return NextResponse.json(
                 { error: "Invalid or expired nonce. Please request a new one." },
@@ -117,7 +120,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Verify signature
-        const message = getSignMessage(address, nonce);
+        const message = getSignMessage(normalizedAddress, nonce);
 
         try {
             const recoveredAddress = await recoverMessageAddress({
@@ -125,7 +128,7 @@ export async function POST(request: NextRequest) {
                 signature: signature as `0x${string}`,
             });
 
-            if (recoveredAddress.toLowerCase() !== address.toLowerCase()) {
+            if (recoveredAddress.toLowerCase() !== normalizedAddress) {
                 return NextResponse.json(
                     { error: "Signature verification failed: address mismatch" },
                     { status: 401 }
@@ -140,7 +143,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Create session
-        const sessionToken = await createMerchantSession(address);
+        const sessionToken = await createMerchantSession(normalizedAddress);
 
         // Get merchant info
         const merchant = await getMerchantBySession(sessionToken);

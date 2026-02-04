@@ -1,9 +1,28 @@
-// Contract ABIs for JPYC PAY
+// Contract ABIs for GhstPay
 
 export const ROUTER_ABI = [
     {
         type: "constructor",
         inputs: [],
+        stateMutability: "nonpayable",
+    },
+    {
+        type: "function",
+        name: "createPaymentRequest",
+        inputs: [
+            { name: "paymentId", type: "bytes32", internalType: "bytes32" },
+            { name: "token", type: "address", internalType: "address" },
+            { name: "amount", type: "uint256", internalType: "uint256" },
+            { name: "expiresAt", type: "uint256", internalType: "uint256" },
+        ],
+        outputs: [],
+        stateMutability: "nonpayable",
+    },
+    {
+        type: "function",
+        name: "cancelPaymentRequest",
+        inputs: [{ name: "paymentId", type: "bytes32", internalType: "bytes32" }],
+        outputs: [],
         stateMutability: "nonpayable",
     },
     {
@@ -20,10 +39,28 @@ export const ROUTER_ABI = [
     },
     {
         type: "function",
+        name: "payNative",
+        inputs: [
+            { name: "paymentId", type: "bytes32", internalType: "bytes32" },
+            { name: "merchant", type: "address", internalType: "address" },
+            { name: "amount", type: "uint256", internalType: "uint256" },
+        ],
+        outputs: [],
+        stateMutability: "payable",
+    },
+    {
+        type: "function",
         name: "refund",
         inputs: [{ name: "paymentId", type: "bytes32", internalType: "bytes32" }],
         outputs: [],
         stateMutability: "nonpayable",
+    },
+    {
+        type: "function",
+        name: "refundNative",
+        inputs: [{ name: "paymentId", type: "bytes32", internalType: "bytes32" }],
+        outputs: [],
+        stateMutability: "payable",
     },
     {
         type: "function",
@@ -34,13 +71,35 @@ export const ROUTER_ABI = [
     },
     {
         type: "function",
+        name: "getPaymentRequest",
+        inputs: [{ name: "paymentId", type: "bytes32", internalType: "bytes32" }],
+        outputs: [
+            {
+                name: "",
+                type: "tuple",
+                internalType: "struct GhstPaymentRouter.PaymentRequest",
+                components: [
+                    { name: "merchant", type: "address", internalType: "address" },
+                    { name: "token", type: "address", internalType: "address" },
+                    { name: "amount", type: "uint256", internalType: "uint256" },
+                    { name: "fee", type: "uint256", internalType: "uint256" },
+                    { name: "expiresAt", type: "uint256", internalType: "uint256" },
+                    { name: "fulfilled", type: "bool", internalType: "bool" },
+                    { name: "canceled", type: "bool", internalType: "bool" },
+                ],
+            },
+        ],
+        stateMutability: "view",
+    },
+    {
+        type: "function",
         name: "getPayment",
         inputs: [{ name: "paymentId", type: "bytes32", internalType: "bytes32" }],
         outputs: [
             {
                 name: "",
                 type: "tuple",
-                internalType: "struct JPYCPaymentRouter.Payment",
+                internalType: "struct GhstPaymentRouter.Payment",
                 components: [
                     { name: "payer", type: "address", internalType: "address" },
                     { name: "merchant", type: "address", internalType: "address" },
@@ -88,6 +147,28 @@ export const ROUTER_ABI = [
         inputs: [],
         outputs: [{ name: "", type: "uint256", internalType: "uint256" }],
         stateMutability: "view",
+    },
+    {
+        type: "event",
+        name: "PaymentRequestCreated",
+        inputs: [
+            { name: "paymentId", type: "bytes32", indexed: true, internalType: "bytes32" },
+            { name: "merchant", type: "address", indexed: true, internalType: "address" },
+            { name: "token", type: "address", indexed: false, internalType: "address" },
+            { name: "amount", type: "uint256", indexed: false, internalType: "uint256" },
+            { name: "fee", type: "uint256", indexed: false, internalType: "uint256" },
+            { name: "expiresAt", type: "uint256", indexed: false, internalType: "uint256" },
+        ],
+        anonymous: false,
+    },
+    {
+        type: "event",
+        name: "PaymentRequestCancelled",
+        inputs: [
+            { name: "paymentId", type: "bytes32", indexed: true, internalType: "bytes32" },
+            { name: "merchant", type: "address", indexed: true, internalType: "address" },
+        ],
+        anonymous: false,
     },
     {
         type: "event",
