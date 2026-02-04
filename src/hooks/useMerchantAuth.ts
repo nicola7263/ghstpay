@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { useSignEvmMessage, useEvmAccounts, useIsSignedIn } from "@coinbase/cdp-hooks";
+import { useSignEvmMessage, useEvmAccounts, useIsSignedIn, useEvmAddress } from "@coinbase/cdp-hooks";
 import Cookies from "js-cookie";
 
 const MERCHANT_SESSION_COOKIE = "ghstpay_merchant_session";
